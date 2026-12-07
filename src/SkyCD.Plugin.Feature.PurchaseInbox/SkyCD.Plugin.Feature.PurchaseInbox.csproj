@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <SkyCdSdkVersion Condition="'$(SkyCdSdkVersion)' == ''">3.0.0-alpha.35</SkyCdSdkVersion>
+    <Version>0.1.0-alpha.1</Version>
+    <PackageLicenseExpression>0BSD</PackageLicenseExpression>
+    <Description>Read-only IMAP purchase inbox with portable protected catalog state.</Description>
+    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);IncludePurchaseCore</TargetsForTfmSpecificBuildOutput>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="SkyCD.Plugin.Feature.PurchaseInbox.Tests" />
+    <PackageReference Include="SkyCD.SDK" Version="[$(SkyCdSdkVersion)]" />
+    <PackageReference Include="Avalonia" Version="12.1.6" />
+    <PackageReference Include="MailKit" Version="5.0.0" />
+    <PackageReference Include="AngleSharp" Version="1.11.1" />
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+    <ProjectReference Include="../SkyCD.Plugin.Feature.PurchaseInbox.Core/SkyCD.Plugin.Feature.PurchaseInbox.Core.csproj" PrivateAssets="all" />
+  </ItemGroup>
+  <Target Name="IncludePurchaseCore" DependsOnTargets="ResolveReferences">
+    <ItemGroup>
+      <BuildOutputInPackage Include="$(OutputPath)SkyCD.Plugin.Feature.PurchaseInbox.Core.dll" />
+    </ItemGroup>
+  </Target>
+</Project>

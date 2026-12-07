@@ -1,0 +1,419 @@
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Headless;
+using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
+using SkyCD.Plugin.Feature.PurchaseInbox.Core.Models;
+using SkyCD.Plugin.Feature.PurchaseInbox.Core.Sources;
+using SkyCD.Plugin.Feature.PurchaseInbox.Models;
+using SkyCD.Plugin.Feature.PurchaseInbox.Views;
+using SkyCD.SDK.Capabilities.Catalog;
+using SkyCD.SDK.Capabilities.Sources;
+using SkyCD.SDK.Capabilities;
+using SkyCD.SDK.Services;
+using Xunit;
+
+namespace SkyCD.Plugin.Feature.PurchaseInbox.Tests;
+
+public sealed class PurchaseIntegrationTests
+{
+    [Fact]
+    public void SetupDefaultsToAllTimeAndDoesNotPersistAnything()
+    {
+        AppBuilder.Configure<Application>().UseHeadless(new AvaloniaHeadlessPlatformOptions()).SetupWithoutStarting();
+        using var fixture = new Fixture();
+        using var view = new PurchaseSetupView(fixture.Plugin, new("synthetic.catalog", "parent"));
+        var options = view.GetOptions(DateTimeOffset.UtcNow);
+        Assert.Null(options.From);
+        Assert.Equal(new[] { "INBOX" }, options.Folders);
+        Assert.False(options.CollectCodes);
+        Assert.Empty(fixture.Host.Folders);
+        Assert.Equal(0, fixture.Plugin.DraftCount);
+
+        var begin = typeof(PurchaseSetupView).GetMethod("Begin", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var isCurrent = typeof(PurchaseSetupView).GetMethod("IsCurrent", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var first = (CancellationToken)begin.Invoke(view, null)!;
+        var second = (CancellationToken)begin.Invoke(view, null)!;
+        Assert.True(first.IsCancellationRequested);
+        Assert.False((bool)isCurrent.Invoke(view, [first])!);
+        Assert.True((bool)isCurrent.Invoke(view, [second])!);
+        view.Dispose();
+        Assert.False((bool)isCurrent.Invoke(view, [second])!);
+    }
+
+    [Fact]
+    public void RangeAndSafePathsAreDeterministic()
+    {
+        var now = new DateTimeOffset(2026, 7, 1, 0, 0, 0, TimeSpan.Zero);
+        Assert.Null(ScanRange.Start(InitialRange.AllTime, now, null));
+        Assert.Equal(now.AddDays(-30), ScanRange.Start(InitialRange.Last30Days, now, null));
+        Assert.Equal(now.AddYears(-1), ScanRange.Start(InitialRange.LastYear, now, null));
+        Assert.Equal(now.AddDays(-2), ScanRange.Start(InitialRange.Custom, now, now.AddDays(-2)));
+        Assert.Throws<ArgumentException>(() => ScanRange.Start(InitialRange.Custom, now, null));
+        foreach (var input in new[] { "CON", "../seller", "NUL", "a:b?c*", "..", "" })
+        {
+            var safe = PurchaseInboxPlugin.SafeSegment(input);
+            Assert.StartsWith("p-", safe);
+            Assert.DoesNotContain("/", safe); Assert.DoesNotContain("\\", safe); Assert.DoesNotContain(":", safe);
+            Assert.Equal(safe, PurchaseInboxPlugin.SafeSegment(input));
+        }
+    }
+
+    [Fact]
+    public async Task BackfillImportsThroughHostAndRemovalKeepsRecords()
+    {
+        using var fixture = new Fixture();
+        var source = await fixture.AddAsync();
+        await fixture.Plugin.ActivateAsync();
+        await fixture.Host.Imported.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await fixture.Plugin.DeactivateAsync();
+        var batch = Assert.Single(fixture.Host.Imports);
+        Assert.Equal("synthetic.catalog", batch.CatalogPath);
+        Assert.Equal("parent", batch.CatalogParentId);
+        Assert.Equal(source.SourceId, batch.SourceId);
+        Assert.NotEmpty(batch.Records);
+        Assert.All(batch.Records, record => Assert.Equal("Purchase Inbox", record.FolderSegments[0]));
+        var review = (await fixture.Plugin.GetReviewAsync(Assert.Single(fixture.Plugin.ReviewKeys())))!;
+        var ordinary = JsonSerializer.Serialize(batch) + JsonSerializer.Serialize(review);
+        Assert.All(review.Finding.Links, link => Assert.Empty(link.OriginalUrl));
+        var protectedLink = Assert.Single(review.LinkReferences);
+        Assert.Contains("bearer-secret", await fixture.Plugin.RevealAsync(protectedLink));
+        Assert.DoesNotContain("synthetic-password", ordinary);
+        Assert.DoesNotContain("bearer-secret", ordinary);
+        await fixture.Plugin.RemoveSourceAsync(source.SourceId);
+        Assert.Empty(fixture.Plugin.GetSources());
+        Assert.Single(fixture.Host.Imports);
+        Assert.Single(fixture.Plugin.ReviewKeys());
+        var retained = Assert.Single(fixture.Host.Folders["synthetic.catalog"].Values).Properties[PurchaseInboxPlugin.StateProperty];
+        Assert.DoesNotContain("synthetic-password", retained);
+        Assert.Contains("bearer-secret", await fixture.Plugin.RevealAsync(protectedLink));
+        var fresh = new PurchaseInboxPlugin(fixture.Host);
+        await fresh.ActivateAsync();
+        Assert.Empty(fresh.GetSources());
+        Assert.Empty(fresh.Accounts());
+        Assert.Single(fresh.ReviewKeys());
+        Assert.Contains("bearer-secret", await fresh.RevealAsync(protectedLink));
+        await fresh.DeactivateAsync();
+    }
+
+    [Fact]
+    public async Task DismissalAndCorrectionsSurviveRestartAndRescan()
+    {
+        using var fixture = new Fixture();
+        var source = await fixture.AddAsync();
+        await fixture.Plugin.ActivateAsync();
+        await fixture.Host.Imported.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await fixture.Plugin.DeactivateAsync();
+        var key = Assert.Single(fixture.Plugin.ReviewKeys());
+        var item = (await fixture.Plugin.GetReviewAsync(key))!;
+        await fixture.Plugin.DecideAsync(key, item with { Decision = "Dismissed", Seller = "Corrected seller", Product = "Corrected product" });
+        var restored = (await fixture.Plugin.GetReviewAsync(key))!;
+        Assert.Equal("Dismissed", restored.Decision); Assert.Equal("Corrected seller", restored.Seller);
+        var state = Assert.Single(fixture.Plugin.Snapshot());
+        await fixture.Plugin.UpdateAsync(source.SourceId, state.Account, state.Options with { Rescan = true });
+        await fixture.Plugin.ActivateAsync();
+        await fixture.TransportRead.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await fixture.Plugin.DeactivateAsync();
+        Assert.Single(fixture.Host.Imports);
+        Assert.Equal("Dismissed", (await fixture.Plugin.GetReviewAsync(key))!.Decision);
+    }
+
+    [Fact]
+    public async Task MultipleOrdersRequireReviewEvenWhenEachDocumentIsHighConfidence()
+    {
+        using var fixture = new Fixture();
+        await fixture.AddAsync();
+        var source = Assert.Single(fixture.Plugin.Snapshot());
+        var invoice = new Classification(DocumentType.Invoice, Disposition.Import, 1,
+            "Seller", "Editor", "order-one", "invoice-one", "EUR", 20, []);
+        var finding = new PurchaseFinding("ambiguous", "ambiguous",
+            new("account", source.Source.SourceId, "INBOX", 1, 1, DateTimeOffset.UtcNow, "fingerprint"),
+            invoice with { Disposition = Disposition.Review, Evidence = ["multiple-order-associations"] },
+            [new("one", invoice, null), new("two", invoice with { OrderNumber = "order-two" }, null)], [], []);
+        var receive = typeof(PurchaseInboxPlugin).GetMethod("ReceiveAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var sink = new Import.ProtectedFindingSink(source.Source.SourceId, (_, _, _) => Task.CompletedTask);
+        await (Task)receive.Invoke(fixture.Plugin, [source, finding, sink, CancellationToken.None])!;
+        Assert.Empty(fixture.Host.Imports);
+        Assert.Equal("Review", (await fixture.Plugin.GetReviewAsync(Assert.Single(fixture.Plugin.ReviewKeys())))!.Decision);
+    }
+
+    [Fact]
+    public async Task DisableCancelsWorkerBeforeReturning()
+    {
+        using var fixture = new Fixture(block: true);
+        await fixture.AddAsync();
+        await fixture.Plugin.ActivateAsync();
+        await fixture.Connected.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await fixture.Plugin.DeactivateAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(fixture.Disposed.Task.IsCompletedSuccessfully);
+        Assert.Empty(fixture.Host.Imports);
+    }
+
+    [Fact]
+    public async Task ClosedCatalogRejectsStaleDraftAndDoesNotImport()
+    {
+        using var fixture = new Fixture(block: true);
+        await fixture.AddAsync(); await fixture.Plugin.ActivateAsync();
+        await fixture.Connected.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        fixture.Host.CatalogPath = null;
+        fixture.Plugin.OnCatalogLifecycle(CatalogLifecycle.Closed, null);
+        await fixture.Plugin.DeactivateAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Empty(fixture.Host.Imports);
+        await Assert.ThrowsAnyAsync<Exception>(() => fixture.AddAsync());
+    }
+
+    [Fact]
+    public void PublicConstructorRequiresOnlyScopedServices()
+    {
+        var constructor = Assert.Single(typeof(PurchaseInboxPlugin).GetConstructors());
+        Assert.Contains(PurchaseInboxPlugin.StateProperty, new PurchaseInboxPlugin(new Host()).SecretPropertiesNames);
+        Assert.True(typeof(IHasSecretProperties).IsAssignableFrom(typeof(PurchaseInboxPlugin)));
+        Assert.Equal(new[] { typeof(ISourceRecordImporter) },
+            constructor.GetParameters().Select(parameter => parameter.ParameterType));
+    }
+
+    [Fact]
+    public async Task UnwritableCatalogRejectsDraftWithoutLifecycleNotification()
+    {
+        using var fixture = new Fixture();
+        fixture.Host.CatalogPath = null;
+        await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fixture.AddAsync());
+        Assert.Empty(fixture.Plugin.GetSources());
+        Assert.Empty(fixture.Host.Imports);
+    }
+
+    [Fact]
+    public async Task CatalogSwitchRequiresExplicitLifecycleAndRestoresMatchingSources()
+    {
+        using var fixture = new Fixture();
+        var source = await fixture.AddAsync();
+        fixture.Host.CatalogPath = "other.catalog";
+        await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fixture.AddAsync());
+        fixture.Plugin.OnCatalogLifecycle(CatalogLifecycle.Opened, "other.catalog");
+        Assert.Empty(fixture.Plugin.GetSources());
+        fixture.Host.CatalogPath = "synthetic.catalog";
+        fixture.Plugin.OnCatalogLifecycle(CatalogLifecycle.Opened, "synthetic.catalog");
+        Assert.Equal(source.SourceId, Assert.Single(fixture.Plugin.GetSources()).SourceId);
+        await fixture.Plugin.DeactivateAsync();
+    }
+
+    [Fact]
+    public async Task FreshInstanceLoadsMovedCatalogCredentialsReviewsAndArtifacts()
+    {
+        using var fixture = new Fixture();
+        var source = await fixture.AddAsync();
+        await fixture.Plugin.ActivateAsync();
+        await fixture.Host.Imported.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await fixture.Plugin.DeactivateAsync();
+        var key = Assert.Single(fixture.Plugin.ReviewKeys());
+        var review = (await fixture.Plugin.GetReviewAsync(key))!;
+        await fixture.Plugin.DecideAsync(key, review with { Decision = "Dismissed", Seller = "Corrected seller" });
+        var folder = fixture.Host.Folders["synthetic.catalog"][source.SourceId];
+        var saved = JsonSerializer.Deserialize<PersistedState>(folder.Properties[PurchaseInboxPlugin.StateProperty])!;
+        var sink = new Import.ProtectedFindingSink(source.SourceId, (reference, value, _) =>
+        { saved.Values[reference] = value; return Task.CompletedTask; });
+        var code = await sink.StoreCodeAsync("code", "ABCDE-FGHIJ".AsMemory(), CancellationToken.None);
+        var pdf = await sink.StorePdfAsync("pdf", Encoding.UTF8.GetBytes("synthetic PDF buffer"), CancellationToken.None);
+        Assert.Equal(code, await sink.StoreCodeAsync("code", "ABCDE-FGHIJ".AsMemory(), CancellationToken.None));
+        saved.Reviews[key] = saved.Reviews[key] with
+        {
+            Finding = review.Finding with
+            {
+                Documents = [new("pdf-hash", review.Finding.Message with { Type = DocumentType.Invoice, Disposition = Disposition.Import }, pdf)],
+                Codes = [new("*****-FGHIJ", code)]
+            }
+        };
+        fixture.Host.CatalogPath = "moved.catalog";
+        fixture.Host.Folders["moved.catalog"] = new()
+        {
+            [source.SourceId] = folder with
+            {
+                Properties = new Dictionary<string, string>
+                { [PurchaseInboxPlugin.StateProperty] = JsonSerializer.Serialize(saved) }
+            }
+        };
+        var fresh = new PurchaseInboxPlugin(fixture.Host);
+        await fresh.ActivateAsync();
+        var restored = Assert.Single(fresh.Snapshot());
+        Assert.Equal("moved.catalog", restored.CatalogPath);
+        Assert.True(restored.Paused);
+        Assert.True(restored.DestinationNeedsConfirmation);
+        Assert.Equal("synthetic-password", await fresh.CredentialAsync(restored.Account, CancellationToken.None));
+        Assert.Equal("Corrected seller", (await fresh.GetReviewAsync(key))!.Seller);
+        Assert.Contains("bearer-secret", await fresh.RevealAsync(Assert.Single(review.LinkReferences)));
+        Assert.Equal("ABCDE-FGHIJ", await fresh.RevealAsync(code));
+        Assert.Equal("synthetic PDF buffer", Encoding.UTF8.GetString(Convert.FromBase64String((await fresh.RevealAsync(pdf))!)));
+        await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fresh.ScanNowAsync(source.SourceId));
+        var approval = (await fresh.GetReviewAsync(key))! with { Decision = "Approved" };
+        await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fresh.DecideAsync(key, approval));
+        Assert.Empty(Directory.GetFiles(fixture.Root, "*.pdf", SearchOption.AllDirectories));
+        Assert.Single(fixture.Host.Imports);
+        await fresh.DeactivateAsync();
+        var destination = Path.Combine(fixture.Root, "confirmed");
+        await fresh.ConfirmDestinationAsync(source.SourceId, destination);
+        Assert.False(Assert.Single(fresh.Snapshot()).DestinationNeedsConfirmation);
+        await fresh.DecideAsync(key, approval);
+        Assert.Equal("synthetic PDF buffer", await File.ReadAllTextAsync(Assert.Single(Directory.GetFiles(destination, "*.pdf", SearchOption.AllDirectories))));
+        Assert.Equal("moved.catalog", fixture.Host.Imports.Last().CatalogPath);
+    }
+
+    [Fact]
+    public async Task MovedCatalogRescanPreservesDismissalAndFindingIdentity()
+    {
+        using var fixture = new Fixture();
+        var source = await fixture.AddAsync();
+        await fixture.Plugin.ActivateAsync();
+        await fixture.Host.Imported.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await fixture.Plugin.DeactivateAsync();
+        var key = Assert.Single(fixture.Plugin.ReviewKeys());
+        var review = (await fixture.Plugin.GetReviewAsync(key))!;
+        await fixture.Plugin.DecideAsync(key, review with { Decision = "Dismissed" });
+        fixture.Host.CatalogPath = "moved.catalog";
+        fixture.Host.Folders["moved.catalog"] = new(fixture.Host.Folders["synthetic.catalog"]);
+        var fresh = new PurchaseInboxPlugin(fixture.Host, () => new Transport(fixture, false), Path.Combine(fixture.Root, "fresh-checkpoints"));
+        await fresh.LoadAsync();
+        await fresh.ConfirmDestinationAsync(source.SourceId, Path.Combine(fixture.Root, "moved-invoices"));
+        var state = Assert.Single(fresh.Snapshot());
+        await fresh.UpdateAsync(source.SourceId, state.Account, state.Options with { Rescan = true });
+        var scanned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fresh.SourcesChanged += (_, _) =>
+        {
+            if (fresh.Snapshot().Any(s => s.Status.StartsWith("Up to date", StringComparison.Ordinal))) scanned.TrySetResult();
+        };
+        try
+        {
+            await fresh.ActivateAsync();
+            await scanned.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally { await fresh.DeactivateAsync(); }
+        Assert.Equal(key, Assert.Single(fresh.ReviewKeys()));
+        Assert.Equal("Dismissed", (await fresh.GetReviewAsync(key))!.Decision);
+        Assert.Single(fixture.Host.Imports);
+    }
+
+    [Fact]
+    public async Task DraftCredentialsAreMemoryOnlyAndCancelledSaveCleansThem()
+    {
+        using var fixture = new Fixture();
+        var account = new ImapAccount("draft", "Draft", "imap.example.test", 993, ImapTlsMode.ImplicitTls, "user@example.test");
+        using var cancelled = new CancellationTokenSource(); cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fixture.Plugin.ProtectAccountAsync(account, "password", cancelled.Token));
+        Assert.Equal(0, fixture.Plugin.DraftCount);
+        var saved = await fixture.Plugin.ProtectAccountAsync(account, "private-password", CancellationToken.None);
+        Assert.Empty(fixture.Host.Folders);
+        var setup = new PurchaseSource(new("", "imap", "Draft", "", "Purchase Inbox", "Draft"), "synthetic.catalog", null, saved, new());
+        var json = JsonSerializer.Serialize(setup);
+        Assert.DoesNotContain("private-password", json);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fixture.Plugin.AddSourceAsync(
+            new("imap", "Draft", fixture.Root, "Purchase Inbox", "Draft") { Settings = new Dictionary<string, string?> { ["purchase.setup"] = json } }, cancelled.Token));
+        Assert.Equal(0, fixture.Plugin.DraftCount);
+        Assert.Empty(fixture.Host.Folders);
+        saved = await fixture.Plugin.ProtectAccountAsync(account, "password", CancellationToken.None);
+        await fixture.Plugin.RemoveSecretAsync(saved.SecretReference, CancellationToken.None);
+        Assert.Equal(0, fixture.Plugin.DraftCount);
+    }
+
+    [Fact]
+    public async Task DifferentMachineRequiresDestinationConfirmationEvenAtSameCatalogPath()
+    {
+        using var fixture = new Fixture();
+        var source = await fixture.AddAsync();
+        var folder = fixture.Host.Folders["synthetic.catalog"][source.SourceId];
+        var state = JsonSerializer.Deserialize<PersistedState>(folder.Properties[PurchaseInboxPlugin.StateProperty])!;
+        state = state with { Source = state.Source with { DestinationMachine = Environment.MachineName + "-other" } };
+        fixture.Host.Folders["synthetic.catalog"][source.SourceId] = folder with
+        {
+            Properties = new Dictionary<string, string>
+            { [PurchaseInboxPlugin.StateProperty] = JsonSerializer.Serialize(state) }
+        };
+        var fresh = new PurchaseInboxPlugin(fixture.Host);
+        await fresh.ActivateAsync();
+        Assert.True(Assert.Single(fresh.Snapshot()).DestinationNeedsConfirmation);
+        Assert.Empty(fixture.Host.Imports);
+        await fresh.DeactivateAsync();
+    }
+
+    [Fact]
+    public async Task LockedCatalogFailsClosedWithoutReplacingState()
+    {
+        using var fixture = new Fixture();
+        await fixture.AddAsync();
+        var original = Assert.Single(fixture.Host.Folders["synthetic.catalog"].Values);
+        fixture.Host.Locked = true;
+        var fresh = new PurchaseInboxPlugin(fixture.Host);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fresh.LoadAsync());
+        Assert.Empty(fresh.Snapshot());
+        Assert.Equal(original, Assert.Single(fixture.Host.Folders["synthetic.catalog"].Values));
+    }
+
+    private sealed record PersistedState(PurchaseSource Source, string Credential,
+        Dictionary<string, string> Values, Dictionary<string, ReviewItem> Reviews);
+
+    private sealed class Fixture : IDisposable
+    {
+        public string Root { get; } = Path.Combine(Path.GetTempPath(), "purchase-tests-" + Guid.NewGuid().ToString("N"));
+        public Host Host { get; } = new();
+        public TaskCompletionSource Connected { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Disposed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource TransportRead { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public PurchaseInboxPlugin Plugin { get; }
+        public Fixture(bool block = false)
+        {
+            Plugin = new(Host, () => new Transport(this, block), Path.Combine(Root, "checkpoints"));
+        }
+        public async Task<SourceConfiguration> AddAsync()
+        {
+            var account = await Plugin.ProtectAccountAsync(new("synthetic-account", "Test account", "imap.example.test", 993, ImapTlsMode.ImplicitTls, "test@example.test"), "synthetic-password", CancellationToken.None);
+            var setup = new PurchaseSource(new("", "imap", "Test account", "", "Purchase Inbox", "Purchases"), "synthetic.catalog", "parent", account, new());
+            return await Plugin.AddSourceAsync(new("imap", "Test account", Path.Combine(Root, "invoices"), "Purchase Inbox", "Purchases")
+            { Settings = new Dictionary<string, string?> { ["purchase.setup"] = JsonSerializer.Serialize(setup) } });
+        }
+        public void Dispose() { if (Directory.Exists(Root)) Directory.Delete(Root, true); }
+    }
+    private sealed class Transport(Fixture fixture, bool block) : IMailTransport
+    {
+        private static readonly byte[] Mail = Encoding.UTF8.GetBytes("From: seller@example.test\r\nTo: test@example.test\r\nDate: Mon, 01 Jan 2018 12:00:00 +0000\r\nMessage-Id: <purchase@example.test>\r\nSubject: Invoice\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nInvoice number: INV-123\r\nOrder number: ORD-123\r\nSeller: Example Software\r\nProduct: Synthetic Editor\r\nTotal: EUR 20.00\r\nPayment received\r\nDownload your software: https://example.test/download?token=bearer-secret\r\n");
+        public async Task ConnectAsync(ImapAccount account, string credential, CancellationToken token)
+        {
+            fixture.Connected.TrySetResult();
+            if (block) await Task.Delay(Timeout.Infinite, token);
+        }
+        public Task<IReadOnlyList<MailFolderInfo>> ListFoldersAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<MailFolderInfo>>([new("INBOX", "Inbox", true)]);
+        public Task<FolderSnapshot> OpenReadOnlyAsync(string folder, CancellationToken token) => Task.FromResult(new FolderSnapshot(1, 1));
+        public Task<IReadOnlyList<MessageHeader>> FetchHeadersAsync(uint first, uint last, CancellationToken token)
+            => Task.FromResult<IReadOnlyList<MessageHeader>>([new(1, (uint)Mail.Length, new(2018, 1, 1, 12, 0, 0, TimeSpan.Zero), "seller@example.test", "Invoice", "<purchase@example.test>", false)]);
+        public Task<byte[]> FetchMessageAsync(uint uid, int maximumBytes, CancellationToken token) { fixture.TransportRead.TrySetResult(); return Task.FromResult(Mail); }
+        public ValueTask DisposeAsync() { fixture.Disposed.TrySetResult(); return ValueTask.CompletedTask; }
+    }
+    private sealed class Host : ISourceRecordImporter
+    {
+        public string? CatalogPath { get; set; } = "synthetic.catalog";
+        public Dictionary<string, Dictionary<string, SourceFolderState>> Folders { get; } = [];
+        public bool Locked { get; set; }
+        public Task<IReadOnlyList<SourceFolderState>> ReadFoldersAsync(string catalogPath, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Assert.Equal(CatalogPath, catalogPath);
+            if (Locked) throw new InvalidOperationException("Locked catalog");
+            return Task.FromResult<IReadOnlyList<SourceFolderState>>(Folders.GetValueOrDefault(catalogPath)?.Values.ToArray() ?? []);
+        }
+        public Task SaveFolderAsync(string catalogPath, SourceFolderState folder, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Assert.Equal(CatalogPath, catalogPath);
+            if (Locked) throw new InvalidOperationException("Locked catalog");
+            if (!Folders.TryGetValue(catalogPath, out var folders)) Folders[catalogPath] = folders = [];
+            folders[folder.SourceId] = folder;
+            return Task.CompletedTask;
+        }
+        public List<SourceRecordImport> Imports { get; } = [];
+        public TaskCompletionSource Imported { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task ImportAsync(SourceRecordImport batch, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Assert.NotNull(CatalogPath); Assert.Equal(CatalogPath, batch.CatalogPath);
+            Imports.Add(batch); Imported.TrySetResult(); return Task.CompletedTask;
+        }
+    }
+}

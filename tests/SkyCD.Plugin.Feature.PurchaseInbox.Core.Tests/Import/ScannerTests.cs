@@ -44,6 +44,20 @@ public sealed class ScannerTests : IDisposable
     }
 
     [Fact]
+    public async Task UnavailableHeaderGoesToReviewWithoutBodyFetchOrSilentSenderFilterSkip()
+    {
+        mail.Add("INBOX", 1, "a@acme.test");
+        mail.HeaderUnavailable = true;
+        var options = new ScanOptions { SenderFilter = "notacme.test" };
+        var result = await Scanner.ScanAsync("catalog", account, "secret", options, Collect);
+        Assert.True(result.Completed);
+        Assert.Equal(Disposition.Review, Assert.Single(results).Message.Disposition);
+        Assert.Equal(0, mail.BodyFetches);
+        await Scanner.ScanAsync("catalog", account, "secret", options, Collect);
+        Assert.Single(results);
+    }
+
+    [Fact]
     public async Task OverlapMovesRescanAndUidValidityChangesDoNotRedeliver()
     {
         mail.Add("INBOX", 1, "a@acme.test");
@@ -288,6 +302,8 @@ public sealed class ScannerTests : IDisposable
         public uint Validity { get; set; } = 1;
         public int Failures { get; set; }
         public int Connections { get; private set; }
+        public bool HeaderUnavailable { get; set; }
+        public int BodyFetches { get; private set; }
         public void Add(string folder, uint uid, string? id, byte[]? message = null)
         {
             if (!folders.ContainsKey(folder)) folders[folder] = [];
@@ -298,11 +314,11 @@ public sealed class ScannerTests : IDisposable
         public Task<IReadOnlyList<MailFolderInfo>> ListFoldersAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<MailFolderInfo>>([new("INBOX", "Inbox", true)]);
         public Task<FolderSnapshot> OpenReadOnlyAsync(string folder, CancellationToken ct)
         { current = folder; return Task.FromResult(new FolderSnapshot(Validity, folders.GetValueOrDefault(folder)?.Keys.LastOrDefault() ?? 0)); }
-        public Task<IReadOnlyList<MessageHeader>> FetchHeadersAsync(uint first, uint last, CancellationToken ct)
+        public Task<IReadOnlyList<MessageHeader>> FetchHeadersAsync(uint first, uint last, int maximumHeaderBytes, CancellationToken ct)
             => Task.FromResult<IReadOnlyList<MessageHeader>>(folders[current].Where(p => p.Key >= first && p.Key <= last)
-                .Select(p => new MessageHeader(p.Key, (uint)p.Value.Length, new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero), "orders@acme.test", "Documents", null, false)).ToArray());
+                .Select(p => new MessageHeader(p.Key, (uint)p.Value.Length, new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero), "orders@acme.test", "Documents", null, false, HeaderUnavailable)).ToArray());
         public Task<byte[]> FetchMessageAsync(uint uid, int maximumBytes, CancellationToken ct)
-        { if (Failures-- > 0) throw new IOException("network failed"); return Task.FromResult(folders[current][uid]); }
+        { BodyFetches++; if (Failures-- > 0) throw new IOException("network failed"); return Task.FromResult(folders[current][uid]); }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

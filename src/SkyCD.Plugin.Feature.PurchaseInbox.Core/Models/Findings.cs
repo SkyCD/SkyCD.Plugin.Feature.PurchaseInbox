@@ -25,4 +25,4 @@ public sealed record ScanResult(int Processed, int Findings, bool Completed, boo
 public sealed record MailFolderInfo(string FullName, string DisplayName, bool DefaultSelected);
 public sealed record FolderSnapshot(uint UidValidity, uint LastUid);
 public sealed record MessageHeader(uint Uid, uint Size, DateTimeOffset? Date, string Sender,
-    string Subject, string? MessageId, bool HasPdf);
+    string Subject, string? MessageId, bool HasPdf, bool HeaderUnavailable = false);

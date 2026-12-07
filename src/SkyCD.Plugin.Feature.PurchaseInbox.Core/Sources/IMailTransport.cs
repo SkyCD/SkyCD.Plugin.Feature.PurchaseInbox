@@ -10,6 +10,6 @@ public interface IMailTransport : IAsyncDisposable
     Task<IReadOnlyList<MailFolderInfo>> ListFoldersAsync(CancellationToken cancellationToken);
     Task<FolderSnapshot> OpenReadOnlyAsync(string folder, CancellationToken cancellationToken);
     // A numeric UID window (not sequence numbers), inclusive at both ends.
-    Task<IReadOnlyList<MessageHeader>> FetchHeadersAsync(uint first, uint last, CancellationToken cancellationToken);
+    Task<IReadOnlyList<MessageHeader>> FetchHeadersAsync(uint first, uint last, int maximumHeaderBytes, CancellationToken cancellationToken);
     Task<byte[]> FetchMessageAsync(uint uid, int maximumBytes, CancellationToken cancellationToken);
 }

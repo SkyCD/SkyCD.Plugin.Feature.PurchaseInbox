@@ -381,7 +381,7 @@ public sealed class PurchaseIntegrationTests
         }
         public Task<IReadOnlyList<MailFolderInfo>> ListFoldersAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<MailFolderInfo>>([new("INBOX", "Inbox", true)]);
         public Task<FolderSnapshot> OpenReadOnlyAsync(string folder, CancellationToken token) => Task.FromResult(new FolderSnapshot(1, 1));
-        public Task<IReadOnlyList<MessageHeader>> FetchHeadersAsync(uint first, uint last, CancellationToken token)
+        public Task<IReadOnlyList<MessageHeader>> FetchHeadersAsync(uint first, uint last, int maximumHeaderBytes, CancellationToken token)
             => Task.FromResult<IReadOnlyList<MessageHeader>>([new(1, (uint)Mail.Length, new(2018, 1, 1, 12, 0, 0, TimeSpan.Zero), "seller@example.test", "Invoice", "<purchase@example.test>", false)]);
         public Task<byte[]> FetchMessageAsync(uint uid, int maximumBytes, CancellationToken token) { fixture.TransportRead.TrySetResult(); return Task.FromResult(Mail); }
         public ValueTask DisposeAsync() { fixture.Disposed.TrySetResult(); return ValueTask.CompletedTask; }

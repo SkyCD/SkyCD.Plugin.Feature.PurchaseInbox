@@ -72,7 +72,7 @@ public sealed class PurchaseScanner(
                             if (preview && pages++ >= options.PreviewPages) return new(processed, findings, false, false);
                             var first = folder.Cursor + 1;
                             var last = (uint)Math.Min(snapshot.LastUid, (ulong)first + (uint)options.PageSize - 1);
-                            var headers = await transport.FetchHeadersAsync(first, last, ct);
+                            var headers = await transport.FetchHeadersAsync(first, last, options.MaxHeaderCharacters, ct);
                             foreach (var header in headers.OrderBy(h => h.Uid))
                             {
                                 if (header.Uid < first || header.Uid > last) continue;
@@ -86,7 +86,7 @@ public sealed class PurchaseScanner(
                                     PurchaseFinding finding;
                                     try
                                     {
-                                        if (header.Size > options.MaxMessageBytes || header.Subject.Length + header.Sender.Length + (header.MessageId?.Length ?? 0) > options.MaxHeaderCharacters)
+                                        if (header.HeaderUnavailable || header.Size > options.MaxMessageBytes || header.Subject.Length + header.Sender.Length + (header.MessageId?.Length ?? 0) > options.MaxHeaderCharacters)
                                             throw new InspectionLimitException();
                                         var bytes = await transport.FetchMessageAsync(header.Uid, options.MaxMessageBytes, ct);
                                         finding = await inspect.InspectAsync(bytes, header, provenance, options, protectedSink, preview, ct);
@@ -150,7 +150,7 @@ public sealed class PurchaseScanner(
     {
         if (options.From != null && (header.Date == null || header.Date < options.From)) return false;
         if (options.Until != null && (header.Date == null || header.Date >= options.Until)) return false;
-        if (string.IsNullOrWhiteSpace(options.SenderFilter)) return true;
+        if (header.HeaderUnavailable || string.IsNullOrWhiteSpace(options.SenderFilter)) return true;
         var filter = options.SenderFilter.Trim().TrimStart('@');
         var sender = header.Sender;
         return filter.Contains('@') ? string.Equals(sender, filter, StringComparison.OrdinalIgnoreCase)

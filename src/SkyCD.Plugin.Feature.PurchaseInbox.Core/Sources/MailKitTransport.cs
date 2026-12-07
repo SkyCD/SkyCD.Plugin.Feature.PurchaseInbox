@@ -1,6 +1,7 @@
 using MailKit;
 using MailKit.Net.Imap;
 using MailKit.Security;
+using MimeKit;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Exceptions;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Models;
@@ -59,22 +60,43 @@ public sealed class MailKitTransport : IMailTransport
         return new(folder.UidValidity, lastUid);
     }
 
-    public async Task<IReadOnlyList<MessageHeader>> FetchHeadersAsync(uint first, uint last, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<MessageHeader>> FetchHeadersAsync(uint first, uint last, int maximumHeaderBytes, CancellationToken cancellationToken)
     {
         var summaries = await folder!.FetchAsync(new UniqueIdRange(new(first), new(last)),
-            MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.Size |
-            MessageSummaryItems.InternalDate | MessageSummaryItems.BodyStructure, cancellationToken);
-        return summaries.Where(s => s.UniqueId.Id >= first && s.UniqueId.Id <= last).Select(s =>
-            new MessageHeader(s.UniqueId.Id, (uint)Math.Clamp(s.Size ?? uint.MaxValue, 0, uint.MaxValue), s.InternalDate,
-                s.Envelope?.From.Mailboxes.FirstOrDefault()?.Address ?? "", s.Envelope?.Subject ?? "",
-                s.Envelope?.MessageId, s.Attachments.Any(a => a.ContentType.IsMimeType("application", "pdf") ||
-                    (a.FileName?.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ?? false)))).ToArray();
+            MessageSummaryItems.UniqueId | MessageSummaryItems.Size | MessageSummaryItems.InternalDate, cancellationToken);
+        var results = new List<MessageHeader>();
+        foreach (var summary in summaries.Where(s => s.UniqueId.Id >= first && s.UniqueId.Id <= last))
+        {
+            var header = new MessageHeader(summary.UniqueId.Id, (uint)Math.Clamp(summary.Size ?? uint.MaxValue, 0, uint.MaxValue),
+                summary.InternalDate, "", "", null, false);
+            using var stream = await folder!.GetStreamAsync(summary.UniqueId, "HEADER", 0, checked(maximumHeaderBytes + 1), cancellationToken);
+            try
+            {
+                var bytes = await ReadBoundedAsync(stream, maximumHeaderBytes, cancellationToken);
+                using var input = new MemoryStream(bytes, false);
+                var options = ParserOptions.Default.Clone();
+                options.MaxMimeDepth = 32;
+                using var message = await MimeMessage.LoadAsync(options, input, cancellationToken);
+                header = header with { Sender = message.From.Mailboxes.FirstOrDefault()?.Address ?? "", Subject = message.Subject ?? "", MessageId = message.MessageId };
+            }
+            catch (Exception e) when (e is InspectionLimitException or FormatException)
+            {
+                header = header with { HeaderUnavailable = true };
+            }
+            results.Add(header);
+        }
+        return results;
     }
 
     public async Task<byte[]> FetchMessageAsync(uint uid, int maximumBytes, CancellationToken cancellationToken)
     {
         // This MailKit overload emits BODY.PEEK[]<offset.count>, never RFC822 or BODY[].
         using var stream = await folder!.GetStreamAsync(new UniqueId(uid), 0, checked(maximumBytes + 1), cancellationToken);
+        return await ReadBoundedAsync(stream, maximumBytes, cancellationToken);
+    }
+
+    private static async Task<byte[]> ReadBoundedAsync(Stream stream, int maximumBytes, CancellationToken cancellationToken)
+    {
         using var output = new MemoryStream();
         var buffer = new byte[8192];
         int count;

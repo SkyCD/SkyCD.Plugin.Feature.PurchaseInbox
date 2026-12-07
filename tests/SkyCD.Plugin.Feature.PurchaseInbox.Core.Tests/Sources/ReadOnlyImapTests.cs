@@ -16,9 +16,11 @@ namespace SkyCD.Plugin.Feature.PurchaseInbox.Core.Tests.Sources;
 public sealed class ReadOnlyImapTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ControlledTlsServerObservesExamineAndBodyPeekWithoutFlagChanges(bool initiallySeen)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task ControlledTlsServerObservesBoundedFetchesWithoutFlagChanges(bool initiallySeen, bool oversizedHeader)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         using var key = RSA.Create(2048);
@@ -27,13 +29,19 @@ public sealed class ReadOnlyImapTests
         san.AddDnsName("localhost");
         request.CertificateExtensions.Add(san.Build());
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
-        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
+        using var generated = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
+        // Schannel needs an imported private key rather than CreateSelfSigned's ephemeral key.
+        using var certificate = X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pfx, "fixture"), "fixture", X509KeyStorageFlags.UserKeySet);
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var commands = new List<string>();
         var seen = initiallySeen;
         var bytes = MimeFixtures.Message();
+        const int headerLimit = 1024;
+        var headerBytes = oversizedHeader
+            ? Encoding.ASCII.GetBytes("Subject: " + new string('x', headerLimit * 2) + "\r\n\r\n")
+            : bytes[..(bytes.AsSpan().IndexOf("\r\n\r\n"u8) + 4)];
         var server = Task.Run(async () =>
         {
             using var socket = await listener.AcceptTcpClientAsync(timeout.Token);
@@ -64,7 +72,15 @@ public sealed class ReadOnlyImapTests
                 }
                 else if (command.StartsWith("UID FETCH"))
                 {
-                    if (command.Contains("BODY.PEEK[]"))
+                    if (command.Contains("BODY.PEEK[HEADER]"))
+                    {
+                        Assert.Contains($"BODY.PEEK[HEADER]<0.{headerLimit + 1}>", command);
+                        var partial = headerBytes.AsMemory(0, Math.Min(headerBytes.Length, headerLimit + 1));
+                        await writer.WriteLineAsync($"* 1 FETCH (UID 1 BODY[HEADER]<0> {{{partial.Length}}}");
+                        await ssl.WriteAsync(partial, timeout.Token);
+                        await writer.WriteLineAsync(")");
+                    }
+                    else if (command.Contains("BODY.PEEK[]"))
                     {
                         await writer.WriteLineAsync($"* 1 FETCH (UID 1 BODY[]<0> {{{bytes.Length}}}");
                         await ssl.WriteAsync(bytes, timeout.Token);
@@ -73,7 +89,9 @@ public sealed class ReadOnlyImapTests
                     else if (command.Contains("BODY[]")) { seen = true; throw new InvalidOperationException("Marking fetch"); }
                     else
                     {
-                        await writer.WriteLineAsync($"* 1 FETCH (UID 1 RFC822.SIZE {bytes.Length} INTERNALDATE \"01-Jan-2020 12:00:00 +0000\" ENVELOPE (\"Wed, 01 Jan 2020 12:00:00 +0000\" \"Documents\" ((\"Acme\" NIL \"orders\" \"acme.test\")) NIL NIL NIL NIL NIL NIL \"<receipt@acme.test>\") BODYSTRUCTURE (\"TEXT\" \"PLAIN\" (\"CHARSET\" \"UTF-8\") NIL NIL \"7BIT\" 100 5))");
+                        Assert.DoesNotContain("ENVELOPE", command);
+                        Assert.DoesNotContain("BODYSTRUCTURE", command);
+                        await writer.WriteLineAsync($"* 1 FETCH (UID 1 RFC822.SIZE {bytes.Length} INTERNALDATE \"01-Jan-2020 12:00:00 +0000\")");
                     }
                 }
                 else throw new InvalidOperationException("Unexpected IMAP command: " + command.Split(' ')[0]);
@@ -98,7 +116,13 @@ public sealed class ReadOnlyImapTests
             Assert.Single(await transport.ListFoldersAsync(timeout.Token));
             var snapshot = await transport.OpenReadOnlyAsync("INBOX", timeout.Token);
             Assert.Equal(7u, snapshot.UidValidity);
-            Assert.Single(await transport.FetchHeadersAsync(1, 1, timeout.Token));
+            var header = Assert.Single(await transport.FetchHeadersAsync(1, 1, headerLimit, timeout.Token));
+            Assert.Equal(oversizedHeader, header.HeaderUnavailable);
+            if (!oversizedHeader)
+            {
+                Assert.Equal("Your documents", header.Subject);
+                Assert.Equal("orders@acme.test", header.Sender);
+            }
             Assert.Equal(bytes, await transport.FetchMessageAsync(1, bytes.Length + 1, timeout.Token));
         }
         await server;

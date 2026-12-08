@@ -454,7 +454,7 @@ public sealed class PurchaseInboxPlugin : ISourceFactoryPluginCapability, ISourc
             ["skycd.protected_finding"] = key,
             ["skycd.message_fingerprint"] = finding.Provenance.Fingerprint
         };
-        var records = new List<SourceRecord> { new("purchase:" + (review.OrderId ?? finding.PurchaseId), folders, "Purchase details", null, properties) };
+        var records = new List<SourceRecord> { new("purchase:" + finding.PurchaseId, folders, "Purchase details", null, properties) };
         for (var i = 0; i < finding.Links.Count; i++)
         {
             var link = finding.Links[i];

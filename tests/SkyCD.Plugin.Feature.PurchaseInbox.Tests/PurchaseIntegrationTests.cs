@@ -98,6 +98,41 @@ public sealed class PurchaseIntegrationTests
     }
 
     [Fact]
+    public async Task ApprovedCorrectionsKeepRecordIdentityAndUpdatePlacement()
+    {
+        using var fixture = new Fixture();
+        await fixture.AddAsync();
+        await fixture.Plugin.ActivateAsync();
+        await fixture.Host.Imported.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await fixture.Plugin.DeactivateAsync();
+        var original = Assert.Single(fixture.Host.Imports);
+        var key = Assert.Single(fixture.Plugin.ReviewKeys());
+        var item = (await fixture.Plugin.GetReviewAsync(key))!;
+        var corrected = item with
+        {
+            Decision = "Approved",
+            Seller = "Corrected seller",
+            Product = "Corrected product",
+            OrderId = "CORRECTED-123"
+        };
+        await fixture.Plugin.DecideAsync(key, corrected);
+        var updated = fixture.Host.Imports.Last();
+        Assert.Equal(original.Records.Select(record => record.Id), updated.Records.Select(record => record.Id));
+        Assert.All(updated.Records, record =>
+        {
+            Assert.Equal("CORRECTED-123", record.Properties["skycd.purchase_id"]);
+            Assert.Equal("p-Corrected seller", record.FolderSegments[1]);
+            Assert.StartsWith("p-Corrected product-", record.FolderSegments[2]);
+        });
+        var fresh = new PurchaseInboxPlugin(fixture.Host);
+        await fresh.LoadAsync();
+        await fresh.DecideAsync(key, (await fresh.GetReviewAsync(key))!);
+        Assert.Equal(updated.Records.Select(record => record.Id), fixture.Host.Imports.Last().Records.Select(record => record.Id));
+        Assert.All(fixture.Host.Imports.Last().Records, record => Assert.Equal(updated.Records[0].FolderSegments, record.FolderSegments));
+        await fresh.DeactivateAsync();
+    }
+
+    [Fact]
     public async Task DismissalAndCorrectionsSurviveRestartAndRescan()
     {
         using var fixture = new Fixture();

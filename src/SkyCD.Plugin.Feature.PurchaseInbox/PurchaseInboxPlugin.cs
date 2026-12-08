@@ -366,19 +366,38 @@ public sealed class PurchaseInboxPlugin : ISourceFactoryPluginCapability, ISourc
     internal int DraftCount { get { lock (gate) return drafts.Count; } }
     public async Task ConfirmDestinationAsync(string id, string destination, CancellationToken token = default)
     {
-        if (!Path.IsPathFullyQualified(destination)) throw new PurchaseInboxException();
-        destination = Path.GetFullPath(destination);
-        CheckDestination(destination);
-        await PauseAsync(id, true, token);
-        PurchaseSource updated;
-        lock (gate)
+        try
         {
-            var index = sources.FindIndex(s => s.Source.SourceId == id);
-            updated = sources[index] with { Source = sources[index].Source with { DestinationFolder = destination }, DestinationNeedsConfirmation = false, DestinationMachine = Environment.MachineName, Status = "Paused", Error = null };
-            sources[index] = updated;
+            lock (gate)
+            {
+                var source = sources.SingleOrDefault(s => s.Source.SourceId == id) ?? throw new PurchaseInboxException();
+                Guard(source.CatalogPath, token);
+            }
+            if (!Path.IsPathFullyQualified(destination)) throw new PurchaseInboxException();
+            destination = Path.GetFullPath(destination);
+            await PauseAsync(id, true, token);
+            PurchaseSource updated;
+            lock (gate)
+            {
+                var source = sources.SingleOrDefault(s => s.Source.SourceId == id) ?? throw new PurchaseInboxException();
+                Guard(source.CatalogPath, token);
+                CheckDestination(destination);
+                Directory.CreateDirectory(destination);
+                var probe = Path.Combine(destination, ".purchase-write-" + Guid.NewGuid().ToString("N"));
+                using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)) { }
+                updated = source with { Source = source.Source with { DestinationFolder = destination }, DestinationNeedsConfirmation = false, DestinationMachine = Environment.MachineName, Status = "Paused", Error = null };
+            }
+            await SaveAsync(updated, token);
+            lock (gate)
+            {
+                Guard(updated.CatalogPath, token);
+                var index = sources.FindIndex(s => s.Source.SourceId == id);
+                sources[index] = updated;
+            }
+            SourcesChanged?.Invoke(this, EventArgs.Empty);
         }
-        await SaveAsync(updated, token);
-        SourcesChanged?.Invoke(this, EventArgs.Empty);
+        catch (OperationCanceledException) { throw; }
+        catch { throw new PurchaseInboxException(); }
     }
     internal Task<IReadOnlyList<MailFolderInfo>> TestAsync(ImapAccount account, string password, CancellationToken token)
         => new PurchaseScanner(new JsonCheckpointStore(checkpointRoot), transportFactory).TestConnectionAsync(account, password, token);

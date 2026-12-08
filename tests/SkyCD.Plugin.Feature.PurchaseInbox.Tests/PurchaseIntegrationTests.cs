@@ -286,11 +286,56 @@ public sealed class PurchaseIntegrationTests
         Assert.Single(fixture.Host.Imports);
         await fresh.DeactivateAsync();
         var destination = Path.Combine(fixture.Root, "confirmed");
+        Assert.False(Directory.Exists(destination));
         await fresh.ConfirmDestinationAsync(source.SourceId, destination);
+        Assert.True(Directory.Exists(destination));
+        Assert.Empty(Directory.GetFileSystemEntries(destination));
         Assert.False(Assert.Single(fresh.Snapshot()).DestinationNeedsConfirmation);
         await fresh.DecideAsync(key, approval);
         Assert.Equal("synthetic PDF buffer", await File.ReadAllTextAsync(Assert.Single(Directory.GetFiles(destination, "*.pdf", SearchOption.AllDirectories))));
         Assert.Equal("moved.catalog", fixture.Host.Imports.Last().CatalogPath);
+    }
+
+    [Theory]
+    [InlineData("file")]
+    [InlineData("cancelled")]
+    [InlineData("catalog")]
+    [InlineData("source")]
+    public async Task FailedDestinationConfirmationPreservesConfirmationAndAvoidsFilesystemChanges(string failure)
+    {
+        using var fixture = new Fixture();
+        var source = await fixture.AddAsync();
+        fixture.Host.CatalogPath = "moved.catalog";
+        fixture.Host.Folders["moved.catalog"] = new(fixture.Host.Folders["synthetic.catalog"]);
+        var fresh = new PurchaseInboxPlugin(fixture.Host);
+        await fresh.LoadAsync();
+        var destination = Path.Combine(fixture.Root, "confirmation-target");
+        var before = fixture.Host.Folders["moved.catalog"][source.SourceId];
+        using var cancellation = new CancellationTokenSource();
+        if (failure == "file") await File.WriteAllTextAsync(destination, "keep");
+        if (failure == "cancelled") cancellation.Cancel();
+        if (failure == "catalog") fixture.Host.CatalogPath = "other.catalog";
+        var id = failure == "source" ? "missing-source" : source.SourceId;
+
+        if (failure == "cancelled")
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fresh.ConfirmDestinationAsync(id, destination, cancellation.Token));
+        else
+            await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fresh.ConfirmDestinationAsync(id, destination, cancellation.Token));
+
+        var state = Assert.Single(fresh.Snapshot());
+        Assert.True(state.DestinationNeedsConfirmation);
+        Assert.Equal(source.DestinationFolder, state.Source.DestinationFolder);
+        Assert.False(Directory.Exists(destination));
+        if (failure == "file") Assert.Equal("keep", await File.ReadAllTextAsync(destination));
+        else
+        {
+            Assert.False(File.Exists(destination));
+            Assert.Equal(before, fixture.Host.Folders["moved.catalog"][source.SourceId]);
+        }
+        fixture.Host.CatalogPath = "moved.catalog";
+        var reloaded = new PurchaseInboxPlugin(fixture.Host);
+        await reloaded.LoadAsync();
+        Assert.True(Assert.Single(reloaded.Snapshot()).DestinationNeedsConfirmation);
     }
 
     [Fact]

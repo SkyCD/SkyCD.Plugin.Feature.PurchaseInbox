@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
+using SkyCD.Plugin.Feature.PurchaseInbox.Core.Exceptions;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Import;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Models;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Sources;
@@ -224,10 +225,12 @@ public sealed class PurchaseInboxPlugin : ISourceFactoryPluginCapability, ISourc
                     await SaveAsync(source, token);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
-                catch
+                catch (Exception exception)
                 {
                     source.Status = "Needs attention";
-                    source.Error = "Scan failed. Check connection, app password, TLS, protected storage and destination access.";
+                    source.Error = exception is MailConnectionException connection
+                        ? connection.Message
+                        : "Scan failed. Check connection, app password, TLS, protected storage and destination access.";
                     try { await SaveAsync(source, token); } catch { }
                 }
                 SourcesChanged?.Invoke(this, EventArgs.Empty);

@@ -7,6 +7,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using MailKit.Net.Imap;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
+using SkyCD.Plugin.Feature.PurchaseInbox.Core.Exceptions;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Sources;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Tests.Parsing;
 using Xunit;
@@ -16,11 +17,12 @@ namespace SkyCD.Plugin.Feature.PurchaseInbox.Core.Tests.Sources;
 public sealed class ReadOnlyImapTests
 {
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public async Task ControlledTlsServerObservesBoundedFetchesWithoutFlagChanges(bool initiallySeen, bool oversizedHeader)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    public async Task ControlledTlsServerRequiresAuthenticationAndPreservesFlags(bool initiallySeen, bool oversizedHeader, bool invalidPassword)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         using var key = RSA.Create(2048);
@@ -56,9 +58,23 @@ public sealed class ReadOnlyImapTests
                 var tag = line.Split(' ')[0];
                 // Do not retain authentication arguments, even synthetic credentials.
                 var command = line[(tag.Length + 1)..];
-                commands.Add(command.StartsWith("AUTHENTICATE", StringComparison.Ordinal) ? "AUTHENTICATE" : command);
+                var verb = command.Split(' ', 2)[0];
+                commands.Add(verb is "AUTHENTICATE" or "LOGIN" ? verb : command);
                 if (command.StartsWith("CAPABILITY")) await writer.WriteLineAsync("* CAPABILITY IMAP4rev1 AUTH=PLAIN SASL-IR");
-                else if (command.StartsWith("AUTHENTICATE")) { }
+                else if (command.StartsWith("AUTHENTICATE"))
+                {
+                    if (command != "AUTHENTICATE PLAIN " + Convert.ToBase64String("\0test\0test-password"u8))
+                    {
+                        await writer.WriteLineAsync($"{tag} NO [AUTHENTICATIONFAILED] Invalid credentials");
+                        continue;
+                    }
+                }
+                else if (verb == "LOGIN")
+                {
+                    Assert.True(invalidPassword);
+                    await writer.WriteLineAsync($"{tag} NO [AUTHENTICATIONFAILED] Invalid credentials");
+                    continue;
+                }
                 else if (command.StartsWith("LIST")) await writer.WriteLineAsync("* LIST (\\Inbox) \"/\" \"INBOX\"");
                 else if (command.StartsWith("EXAMINE"))
                 {
@@ -112,21 +128,37 @@ public sealed class ReadOnlyImapTests
         };
         await using (var transport = new MailKitTransport(client))
         {
-            await transport.ConnectAsync(new("a", "Local", "localhost", port, ImapTlsMode.ImplicitTls, "test"), "test-password", timeout.Token);
-            Assert.Single(await transport.ListFoldersAsync(timeout.Token));
-            var snapshot = await transport.OpenReadOnlyAsync("INBOX", timeout.Token);
-            Assert.Equal(7u, snapshot.UidValidity);
-            var header = Assert.Single(await transport.FetchHeadersAsync(1, 1, headerLimit, timeout.Token));
-            Assert.Equal(oversizedHeader, header.HeaderUnavailable);
-            if (!oversizedHeader)
+            var account = new ImapAccount("a", "Local", "localhost", port, ImapTlsMode.ImplicitTls, "test");
+            if (invalidPassword)
             {
-                Assert.Equal("Your documents", header.Subject);
-                Assert.Equal("orders@acme.test", header.Sender);
+                var exception = await Assert.ThrowsAsync<MailConnectionException>(() =>
+                    transport.ConnectAsync(account, "invalid", timeout.Token));
+                Assert.Equal(ConnectionFailure.Authentication, exception.Failure);
             }
-            Assert.Equal(bytes, await transport.FetchMessageAsync(1, bytes.Length + 1, timeout.Token));
+            else
+            {
+                await transport.ConnectAsync(account, "test-password", timeout.Token);
+                Assert.Single(await transport.ListFoldersAsync(timeout.Token));
+                var snapshot = await transport.OpenReadOnlyAsync("INBOX", timeout.Token);
+                Assert.Equal(7u, snapshot.UidValidity);
+                var header = Assert.Single(await transport.FetchHeadersAsync(1, 1, headerLimit, timeout.Token));
+                Assert.Equal(oversizedHeader, header.HeaderUnavailable);
+                if (!oversizedHeader)
+                {
+                    Assert.Equal("Your documents", header.Subject);
+                    Assert.Equal("orders@acme.test", header.Sender);
+                }
+                Assert.Equal(bytes, await transport.FetchMessageAsync(1, bytes.Length + 1, timeout.Token));
+            }
         }
         await server;
         Assert.Equal(initiallySeen, seen);
+        Assert.Contains("AUTHENTICATE", commands);
+        if (invalidPassword)
+        {
+            Assert.DoesNotContain(commands, c => c.StartsWith("EXAMINE") || c.StartsWith("UID FETCH"));
+            return;
+        }
         Assert.Contains(commands, c => c.StartsWith("EXAMINE"));
         Assert.Contains(commands, c => c.Contains("BODY.PEEK[]<0."));
         Assert.DoesNotContain(commands, c => c.StartsWith("SELECT") || c.Contains("STORE") || c.Contains("EXPUNGE") || c.Contains("MOVE"));

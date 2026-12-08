@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Automation;
 using Avalonia.Threading;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
+using SkyCD.Plugin.Feature.PurchaseInbox.Core.Exceptions;
 using SkyCD.Plugin.Feature.PurchaseInbox.Models;
 using SkyCD.SDK.Capabilities.Configuration;
 using SkyCD.SDK.Capabilities.Sources;
@@ -137,6 +138,7 @@ public sealed class PurchaseSetupView : UserControl, IDisposable
             status.Text = "Connected read-only. Select folders, then preview.";
         }
         catch (OperationCanceledException) { if (IsCurrent(token)) status.Text = "Connection test cancelled."; }
+        catch (MailConnectionException exception) { if (IsCurrent(token)) status.Text = exception.Message; }
         catch { if (IsCurrent(token)) status.Text = "Connection failed. Verify app password, IMAP access, hostname, port and TLS mode. Certificate errors must be fixed, not bypassed."; }
     }
     private async Task PreviewAsync()
@@ -163,6 +165,7 @@ public sealed class PurchaseSetupView : UserControl, IDisposable
                 result.Completed ? $"Preview complete — {result.Processed} messages inspected." : $"Bounded partial preview — sampled {result.Processed} messages, not the full history.";
         }
         catch (OperationCanceledException) { if (IsCurrent(token)) status.Text = "Partial preview — cancelled."; }
+        catch (MailConnectionException exception) { if (IsCurrent(token)) status.Text = exception.Message; }
         catch { if (IsCurrent(token)) status.Text = "Preview failed. Check connection and scan options; no cursor or findings were saved."; }
     }
     public async Task<PluginConfigurationResult> AcceptAsync(CancellationToken token)

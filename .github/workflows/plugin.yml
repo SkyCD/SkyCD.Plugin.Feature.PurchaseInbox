@@ -1,0 +1,37 @@
+name: Plugin NuGet
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published marketplace version to mirror to GitHub Packages
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  release:
+    permissions:
+      contents: write
+      packages: write
+    uses: SkyCD/SkyCD/.github/workflows/plugin-release.yml@1c3710f586c80adf02c214eda2440533b538f68f
+    with:
+      publish: ${{ github.event_name == 'push' && github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' && inputs.version != '' }}
+      version: ${{ inputs.version || '' }}
+      package-id: SkyCD.Plugin.Feature.PurchaseInbox
+      project: src/SkyCD.Plugin.Feature.PurchaseInbox/SkyCD.Plugin.Feature.PurchaseInbox.csproj
+
+  pack:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm shared release validation completed
+        run: echo "Shared release validation completed successfully."

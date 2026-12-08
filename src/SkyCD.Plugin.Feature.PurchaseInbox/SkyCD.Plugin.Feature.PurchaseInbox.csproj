@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <SkyCdSdkVersion Condition="'$(SkyCdSdkVersion)' == ''">3.0.0-alpha.35</SkyCdSdkVersion>
+    <Version>0.1.0-alpha.1</Version>
+    <PackageLicenseExpression>0BSD</PackageLicenseExpression>
+    <Description>Read-only IMAP purchase inbox with portable protected catalog state.</Description>
+    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);IncludePurchaseCore</TargetsForTfmSpecificBuildOutput>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);IncludePurchasePdfWorker</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="SkyCD.Plugin.Feature.PurchaseInbox.Tests" />
+    <PackageReference Include="SkyCD.SDK" Version="[$(SkyCdSdkVersion)]" />
+    <PackageReference Include="Avalonia" Version="12.1.6" />
+    <PackageReference Include="MailKit" Version="5.0.0" />
+    <PackageReference Include="AngleSharp" Version="1.11.1" />
+    <ProjectReference Include="../SkyCD.Plugin.Feature.PurchaseInbox.Core/SkyCD.Plugin.Feature.PurchaseInbox.Core.csproj" PrivateAssets="all" />
+  </ItemGroup>
+  <Target Name="IncludePurchaseCore">
+    <ItemGroup>
+      <BuildOutputInPackage Include="$(OutputPath)SkyCD.Plugin.Feature.PurchaseInbox.Core.dll" />
+    </ItemGroup>
+  </Target>
+  <Target Name="IncludePurchasePdfWorker">
+    <ItemGroup>
+      <!-- The host extracts lib only: include every file, not just NuGet's assembly extensions. -->
+      <_PackPdfWorkerFiles Include="$(OutputPath)pdf-worker/**/*" />
+      <TfmSpecificPackageFile Include="@(_PackPdfWorkerFiles)">
+        <PackagePath>lib/$(TargetFramework)/pdf-worker/%(_PackPdfWorkerFiles.RecursiveDir)%(_PackPdfWorkerFiles.Filename)%(_PackPdfWorkerFiles.Extension)</PackagePath>
+      </TfmSpecificPackageFile>
+    </ItemGroup>
+  </Target>
+</Project>

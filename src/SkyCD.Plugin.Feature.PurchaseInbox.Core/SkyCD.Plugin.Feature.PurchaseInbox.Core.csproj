@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="SkyCD.Plugin.Feature.PurchaseInbox.Core.Tests" />
+    <PackageReference Include="MailKit" Version="5.0.0" />
+    <PackageReference Include="AngleSharp" Version="1.11.1" />
+    <ProjectReference Include="../SkyCD.PurchaseInbox.PdfWorker/SkyCD.PurchaseInbox.PdfWorker.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+  <Target Name="PublishPdfWorker" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+    <MSBuild Projects="../SkyCD.PurchaseInbox.PdfWorker/SkyCD.PurchaseInbox.PdfWorker.csproj" Targets="Publish" Properties="Configuration=$(Configuration)" />
+    <ItemGroup>
+      <_PdfWorkerFiles Include="../SkyCD.PurchaseInbox.PdfWorker/bin/$(Configuration)/net10.0/publish/**/*" />
+      <Content Include="@(_PdfWorkerFiles)">
+        <Link>pdf-worker/%(_PdfWorkerFiles.RecursiveDir)%(_PdfWorkerFiles.Filename)%(_PdfWorkerFiles.Extension)</Link>
+        <TargetPath>pdf-worker/%(_PdfWorkerFiles.RecursiveDir)%(_PdfWorkerFiles.Filename)%(_PdfWorkerFiles.Extension)</TargetPath>
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </Content>
+    </ItemGroup>
+  </Target>
+</Project>

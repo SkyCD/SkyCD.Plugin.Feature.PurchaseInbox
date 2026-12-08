@@ -17,6 +17,7 @@ public sealed class PurchaseManagementView : UserControl, IDisposable
     private readonly ComboBox sources = new(), reviews = new();
     private readonly TextBlock status = PurchaseControls.Text("");
     private readonly TextBlock detail = PurchaseControls.Text("");
+    private readonly TextBlock domainRules = PurchaseControls.Text("");
     private readonly TextBox seller, product, order, folderNames, filter, from, password, destination;
     private readonly ComboBox documentType;
     private readonly StackPanel protectedActions = PurchaseControls.Panel();
@@ -74,6 +75,18 @@ public sealed class PurchaseManagementView : UserControl, IDisposable
             await plugin.MergeSellersAsync(Selected().Source.SourceId, sellerFrom.Text ?? "", sellerTo.Text ?? "", lifetime.Token);
             status.Text = "Seller aliases saved and approved purchases updated.";
         }));
+        panel.Children.Add(PurchaseControls.Text("Sender domain rules — selected source only"));
+        panel.Children.Add(PurchaseControls.Text("Only the actual From mailbox domain is used, never links or publisher names. Explicit invoice/message sellers and individual corrections win. Unconfirmed domains stay Unknown seller. Confirm a mapping only when this domain represents one seller. Blank seller explicitly uses the normalized domain as its label."));
+        panel.Children.Add(domainRules);
+        var senderDomain = PurchaseControls.Field(panel, "From mailbox domain (selected source)");
+        var domainSeller = PurchaseControls.Field(panel, "Confirmed seller (blank = domain label)");
+        PurchaseControls.Action(panel, "Confirm domain seller", () => RunAsync(() =>
+            plugin.SetSenderDomainAsync(Selected().Source.SourceId, senderDomain.Text ?? "", domainSeller.Text ?? "", false, lifetime.Token)));
+        panel.Children.Add(PurchaseControls.Text("Mark shared to remove its mapping and block blanket grouping, including domain-label fallback. Individual seller corrections still apply. Clear the rule before confirming a previously excluded domain. Changes are saved before approved affected purchases are updated; retry the same action after an import failure."));
+        PurchaseControls.Action(panel, "Mark domain shared / exclude", () => RunAsync(() =>
+            plugin.SetSenderDomainAsync(Selected().Source.SourceId, senderDomain.Text ?? "", null, true, lifetime.Token)));
+        PurchaseControls.Action(panel, "Clear domain rule (return to unknown)", () => RunAsync(() =>
+            plugin.SetSenderDomainAsync(Selected().Source.SourceId, senderDomain.Text ?? "", null, false, lifetime.Token)));
         panel.Children.Add(PurchaseControls.Text("Review purchases"));
         AutomationProperties.SetName(reviews, "Purchase review queue"); panel.Children.Add(reviews);
         reviews.SelectionChanged += async (_, _) => await RunAsync(LoadReviewAsync);
@@ -107,7 +120,9 @@ public sealed class PurchaseManagementView : UserControl, IDisposable
     private PurchaseSource Selected() => sources.SelectedItem as PurchaseSource ?? throw new ArgumentException();
     private void ShowSource()
     {
+        domainRules.Text = "";
         if (sources.SelectedItem is not PurchaseSource source) return;
+        domainRules.Text = plugin.SenderDomainRules(source.Source.SourceId);
         detail.Text = $"Account: {source.Account.Account.Label}\nFolders: {string.Join(", ", source.Options.Folders)}\nLast successful scan: {source.LastScan?.ToString("u") ?? "Never"}\n{source.Status}\n{source.Error}";
         destination.Text = source.Source.DestinationFolder;
         folderNames.Text = string.Join("\n", source.Options.Folders); filter.Text = source.Options.SenderFilter;
@@ -131,7 +146,7 @@ public sealed class PurchaseManagementView : UserControl, IDisposable
         review = loaded;
         seller.Text = review.Seller; product.Text = review.Product; order.Text = review.OrderId;
         documentType.SelectedItem = review.Type ?? review.Finding.Message.Type;
-        protectedActions.Children.Add(PurchaseControls.Text($"{review.Decision} · {review.Finding.Message.Type} · {review.Finding.Provenance.Date:yyyy-MM-dd}\nMailbox: {review.Finding.Provenance.Folder}\n{review.Finding.Documents.Count} documents; {review.Finding.Links.Count} purchase links."));
+        protectedActions.Children.Add(PurchaseControls.Text($"{review.Decision} · {review.Finding.Message.Type} · {review.Finding.Provenance.Date:yyyy-MM-dd}\nMailbox: {review.Finding.Provenance.Folder}\nSender domain: {review.Finding.Provenance.SenderDomain ?? "Unavailable"}\n{review.Finding.Documents.Count} documents; {review.Finding.Links.Count} purchase links."));
         foreach (var code in review.Finding.Codes)
         {
             var display = PurchaseControls.Text(code.MaskedDisplay); protectedActions.Children.Add(display);

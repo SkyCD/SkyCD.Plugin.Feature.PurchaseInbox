@@ -34,7 +34,9 @@ public sealed class PurchaseInboxPlugin : ISourceFactoryPluginCapability, ISourc
     private sealed record SourceState(PurchaseSource Source, string Credential,
         Dictionary<string, string> Values, Dictionary<string, ReviewItem> Reviews, bool Removed = false)
     {
-        public Dictionary<string, string> SellerAliases { get; init; } = [];
+        public Dictionary<string, string> SellerAliases { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, string> SenderDomainSellers { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> SharedSenderDomains { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     }
     private readonly ISourceRecordImporter importer;
     private CancellationTokenSource lifetime = new();
@@ -103,7 +105,15 @@ public sealed class PurchaseInboxPlugin : ISourceFactoryPluginCapability, ISourc
                     source.Status = "Needs attention";
                     source.Error = "Catalog moved. Confirm the physical destination before resuming.";
                 }
-                restored.Add(state with { Source = source });
+                var aliases = CaseInsensitiveMap(state.SellerAliases);
+                foreach (var name in aliases.Keys) _ = ResolveSeller(aliases, name);
+                restored.Add(state with
+                {
+                    Source = source,
+                    SellerAliases = aliases,
+                    SenderDomainSellers = CaseInsensitiveMap(state.SenderDomainSellers),
+                    SharedSenderDomains = new(state.SharedSenderDomains, StringComparer.OrdinalIgnoreCase)
+                });
             }
             lock (gate)
             {
@@ -434,13 +444,37 @@ public sealed class PurchaseInboxPlugin : ISourceFactoryPluginCapability, ISourc
         lock (gate) { Guard(source.CatalogPath, token); states[source.Source.SourceId].Values[reference] = value; }
         await SaveAsync(source, token);
     }
-    private static string InferredSeller(ReviewItem review) =>
-        (review.Finding.Documents.FirstOrDefault(d => d.Classification.Disposition == Disposition.Import)?.Classification.Seller
-        ?? review.Finding.Message.Seller ?? "Unknown seller").Trim();
+    private static string? ExplicitSeller(ReviewItem review) =>
+        review.Finding.Documents.FirstOrDefault(d => d.Classification.Disposition == Disposition.Import
+            && !string.IsNullOrWhiteSpace(d.Classification.Seller))?.Classification.Seller?.Trim()
+        ?? (string.IsNullOrWhiteSpace(review.Finding.Message.Seller) ? null : review.Finding.Message.Seller.Trim());
+
+    private static string InferredSeller(SourceState state, ReviewItem review)
+    {
+        if (ExplicitSeller(review) is { } seller) return ResolveSeller(state.SellerAliases, seller);
+        var domain = SenderDomains.Normalize(review.Finding.Provenance.SenderDomain);
+        // Unknown domains may be shared payment processors or mail providers. Never learn from
+        // messages or fall back to their domain without an explicit, source-scoped confirmation.
+        if (domain == null || state.SharedSenderDomains.Contains(domain)) return "Unknown seller";
+        return state.SenderDomainSellers.TryGetValue(domain, out var confirmed)
+            ? ResolveSeller(state.SellerAliases, confirmed) : "Unknown seller";
+    }
+
+    private static Dictionary<string, string> CaseInsensitiveMap(Dictionary<string, string> values)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in values)
+        {
+            if (result.TryGetValue(key, out var existing) && !string.Equals(existing, value, StringComparison.OrdinalIgnoreCase))
+                throw new PurchaseInboxException();
+            result[key] = value;
+        }
+        return result;
+    }
 
     private static string ResolveSeller(Dictionary<string, string> aliases, string seller)
     {
-        var visited = new HashSet<string>();
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         while (aliases.TryGetValue(seller, out var canonical))
         {
             if (!visited.Add(seller)) throw new PurchaseInboxException();
@@ -460,7 +494,7 @@ public sealed class PurchaseInboxPlugin : ISourceFactoryPluginCapability, ISourc
     {
         if (string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(to)) throw new PurchaseInboxException();
         from = from.Trim(); to = to.Trim();
-        if (from.Length == 0 || to.Length == 0 || from == to) throw new PurchaseInboxException();
+        if (from.Length == 0 || to.Length == 0 || string.Equals(from, to, StringComparison.OrdinalIgnoreCase)) throw new PurchaseInboxException();
         await LoadAsync(token);
         PurchaseSource source;
         string canonical;
@@ -473,9 +507,9 @@ public sealed class PurchaseInboxPlugin : ISourceFactoryPluginCapability, ISourc
                 if (!states.TryGetValue(sourceId, out var state) || state.Removed) throw new PurchaseInboxException();
                 source = state.Source;
                 Guard(source.CatalogPath, token);
-                var aliases = new Dictionary<string, string>(state.SellerAliases);
+                var aliases = CaseInsensitiveMap(state.SellerAliases);
                 canonical = ResolveSeller(aliases, to);
-                if (canonical == from) throw new PurchaseInboxException();
+                if (string.Equals(canonical, from, StringComparison.OrdinalIgnoreCase)) throw new PurchaseInboxException();
                 aliases[from] = canonical;
                 foreach (var raw in aliases.Keys.ToArray()) aliases[raw] = ResolveSeller(aliases, raw);
                 updated = state with { SellerAliases = aliases };
@@ -498,10 +532,75 @@ public sealed class PurchaseInboxPlugin : ISourceFactoryPluginCapability, ISourc
             var review = await GetReviewAsync(key, token);
             if (review is not { Decision: "Approved", Seller: null }) continue;
             bool affected;
-            lock (gate) affected = ResolveSeller(states[sourceId].SellerAliases, InferredSeller(review)) == canonical;
+            lock (gate) affected = string.Equals(InferredSeller(states[sourceId], review), canonical, StringComparison.OrdinalIgnoreCase);
             if (affected) await DecideCoreAsync(key, review, token);
         }
         SourcesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public string SenderDomainRules(string sourceId)
+    {
+        lock (gate)
+        {
+            var state = states[sourceId];
+            return string.Join("\n", state.SenderDomainSellers.Select(p => $"{p.Key} → {p.Value}")
+                .Concat(state.SharedSenderDomains.Select(d => $"{d} — shared / excluded")));
+        }
+    }
+
+    // A null seller clears both rules; an empty seller explicitly confirms the domain itself
+    // as the folder label. Exclusions must be cleared before a mapping can be confirmed.
+    public async Task SetSenderDomainAsync(string sourceId, string domain, string? seller, bool shared,
+        CancellationToken token = default)
+    {
+        domain = SenderDomains.Normalize(domain) ?? throw new PurchaseInboxException();
+        await reviewChanges.WaitAsync(token);
+        try
+        {
+            await LoadAsync(token);
+            PurchaseSource source;
+            await persistence.WaitAsync(token);
+            try
+            {
+                SourceState updated;
+                lock (gate)
+                {
+                    if (!states.TryGetValue(sourceId, out var state) || state.Removed) throw new PurchaseInboxException();
+                    source = state.Source;
+                    Guard(source.CatalogPath, token);
+                    var mappings = CaseInsensitiveMap(state.SenderDomainSellers);
+                    var exclusions = new HashSet<string>(state.SharedSenderDomains, StringComparer.OrdinalIgnoreCase);
+                    if (shared) { mappings.Remove(domain); exclusions.Add(domain); }
+                    else if (seller == null) { mappings.Remove(domain); exclusions.Remove(domain); }
+                    else
+                    {
+                        if (exclusions.Contains(domain)) throw new PurchaseInboxException();
+                        mappings[domain] = string.IsNullOrWhiteSpace(seller) ? domain : seller.Trim();
+                    }
+                    updated = state with { SenderDomainSellers = mappings, SharedSenderDomains = exclusions };
+                }
+                await importer.SaveFolderAsync(source.CatalogPath, new(sourceId, source.ParentId, source.Source.Label,
+                    new Dictionary<string, string> { [StateProperty] = JsonSerializer.Serialize(updated) }), token);
+                lock (gate)
+                {
+                    Guard(source.CatalogPath, token);
+                    states[sourceId] = states[sourceId] with
+                    { SenderDomainSellers = updated.SenderDomainSellers, SharedSenderDomains = updated.SharedSenderDomains };
+                }
+            }
+            finally { persistence.Release(); }
+            string[] keys;
+            lock (gate) keys = states[sourceId].Reviews.Keys.ToArray();
+            foreach (var key in keys)
+            {
+                var review = await GetReviewAsync(key, token);
+                if (review is { Decision: "Approved", Seller: null } && ExplicitSeller(review) == null
+                    && SenderDomains.Normalize(review.Finding.Provenance.SenderDomain) == domain)
+                    await DecideCoreAsync(key, review, token);
+            }
+            SourcesChanged?.Invoke(this, EventArgs.Empty);
+        }
+        finally { reviewChanges.Release(); }
     }
 
     public async Task DecideAsync(string key, ReviewItem review, CancellationToken token = default)
@@ -526,7 +625,7 @@ public sealed class PurchaseInboxPlugin : ISourceFactoryPluginCapability, ISourc
         var finding = review.Finding;
         var invoice = finding.Documents.FirstOrDefault(d => d.Classification.Disposition == Disposition.Import)?.Classification;
         string seller;
-        lock (gate) seller = SafeSegment(review.Seller ?? ResolveSeller(states[review.SourceId].SellerAliases, InferredSeller(review)));
+        lock (gate) seller = SafeSegment(review.Seller ?? InferredSeller(states[review.SourceId], review));
         var order = SafeSegment(review.Product ?? invoice?.Product ?? finding.Message.Product ?? "Order") + "-" + Hash(review.OrderId ?? finding.PurchaseId)[..12];
         var folders = new[] { "Purchase Inbox", seller, order };
         var properties = new Dictionary<string, string>

@@ -52,7 +52,11 @@ public sealed class MessageInspector(IPdfInspector? pdfInspector = null)
         var fingerprint = !string.IsNullOrWhiteSpace(message.MessageId) && message.MessageId.Contains('@')
             ? Hash("message-id:" + message.MessageId.Trim())
             : Hash("content:" + message.From + "\n" + message.Date.ToString("O") + "\n" + message.Subject + "\n" + bodyHash);
-        provenance = provenance with { Fingerprint = fingerprint };
+        provenance = provenance with
+        {
+            Fingerprint = fingerprint,
+            SenderDomain = Sources.SenderDomains.FromMailbox(message.From.Mailboxes.FirstOrDefault()?.Address)
+        };
         var scope = Hash(provenance.CatalogId + "\0" + provenance.AccountId);
         var id = Hash(scope + "\0" + fingerprint);
         var docs = new List<DocumentFinding>();

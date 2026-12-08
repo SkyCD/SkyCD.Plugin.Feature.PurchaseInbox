@@ -466,6 +466,130 @@ public sealed class PurchaseIntegrationTests
         await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fresh.MergeSellersAsync("missing", "Raw", "Target"));
     }
 
+    [Fact]
+    public async Task DomainRulesAreConfirmedScopedAndRespectExplicitEvidenceAndSharedExceptions()
+    {
+        using var fixture = new Fixture();
+        var source = await fixture.AddAsync();
+        var other = await fixture.AddAsync();
+        var unknown = DomainReview(source.SourceId, "unknown");
+        await fixture.Plugin.DecideAsync("unknown", unknown);
+        var ids = fixture.Host.Imports.Last().Records.Select(r => r.Id).ToArray();
+        Assert.Equal("p-Unknown seller", fixture.Host.Imports.Last().Records[0].FolderSegments[1]);
+        await fixture.Plugin.DecideAsync("other", DomainReview(other.SourceId, "other"));
+        await fixture.Plugin.DecideAsync("exception", DomainReview(source.SourceId, "exception") with { Seller = "Individual" });
+        var invoice = SellerReview(source.SourceId, "invoice");
+        invoice = invoice with { Finding = invoice.Finding with { Provenance = unknown.Finding.Provenance } };
+        await fixture.Plugin.DecideAsync("invoice", invoice);
+        var message = unknown with { Finding = unknown.Finding with { Id = "message", PurchaseId = "message", Message = unknown.Finding.Message with { Seller = "Message seller" } } };
+        await fixture.Plugin.DecideAsync("message", message);
+        await fixture.Plugin.DecideAsync("waiting", DomainReview(source.SourceId, "waiting") with { Decision = "Review" });
+        await fixture.Plugin.DecideAsync("dismissed", DomainReview(source.SourceId, "dismissed") with { Decision = "Dismissed" });
+        var count = fixture.Host.Imports.Count;
+        await fixture.Plugin.SetSenderDomainAsync(source.SourceId, " PAY.Example.test. ", "Merchant", false);
+        Assert.Equal(count + 1, fixture.Host.Imports.Count);
+        Assert.Equal(ids, fixture.Host.Imports.Last().Records.Select(r => r.Id));
+        Assert.Equal("p-Merchant", fixture.Host.Imports.Last().Records[0].FolderSegments[1]);
+        var fresh = new PurchaseInboxPlugin(fixture.Host);
+        await fresh.LoadAsync();
+        var incoming = DomainReview(source.SourceId, "future").Finding;
+        var receive = typeof(PurchaseInboxPlugin).GetMethod("ReceiveAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var sink = new Import.ProtectedFindingSink(source.SourceId, (_, _, _) => Task.CompletedTask);
+        await (Task)receive.Invoke(fresh, [fresh.Snapshot().Single(s => s.Source.SourceId == source.SourceId), incoming, sink, CancellationToken.None])!;
+        Assert.Equal("p-Merchant", fixture.Host.Imports.Last().Records[0].FolderSegments[1]);
+        Assert.Equal("purchase:future", fixture.Host.Imports.Last().Records[0].Id);
+        await fresh.DecideAsync("invoice", invoice);
+        Assert.Equal("p-Raw", fixture.Host.Imports.Last().Records[0].FolderSegments[1]);
+        await fresh.DecideAsync("message", message);
+        Assert.Equal("p-Message seller", fixture.Host.Imports.Last().Records[0].FolderSegments[1]);
+        await fresh.SetSenderDomainAsync(source.SourceId, "pay.example.test", null, true);
+        Assert.All(fixture.Host.Imports.TakeLast(2), b => Assert.Equal("p-Unknown seller", b.Records[0].FolderSegments[1]));
+        fresh = new PurchaseInboxPlugin(fixture.Host);
+        await fresh.LoadAsync();
+        Assert.Contains("shared / excluded", fresh.SenderDomainRules(source.SourceId));
+        await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fresh.SetSenderDomainAsync(source.SourceId, "PAY.EXAMPLE.TEST", "Blanket", false));
+        await fresh.DecideAsync("future-shared", DomainReview(source.SourceId, "future-shared"));
+        Assert.Equal("p-Unknown seller", fixture.Host.Imports.Last().Records[0].FolderSegments[1]);
+        await fresh.DecideAsync("exception", (await fresh.GetReviewAsync("exception"))!);
+        Assert.Equal("p-Individual", fixture.Host.Imports.Last().Records[0].FolderSegments[1]);
+        await fresh.DecideAsync("other", (await fresh.GetReviewAsync("other"))!);
+        Assert.Equal("p-Unknown seller", fixture.Host.Imports.Last().Records[0].FolderSegments[1]);
+        await fresh.SetSenderDomainAsync(source.SourceId, "pay.example.test", null, false);
+        await fresh.SetSenderDomainAsync(source.SourceId, "pay.example.test", "", false);
+        Assert.All(fixture.Host.Imports.TakeLast(3), b => Assert.Equal("p-pay_example_test", b.Records[0].FolderSegments[1]));
+        Assert.Equal("Review", (await fresh.GetReviewAsync("waiting"))!.Decision);
+        Assert.Equal("Dismissed", (await fresh.GetReviewAsync("dismissed"))!.Decision);
+    }
+
+    [Fact]
+    public async Task DomainRuleStorageAndImportFailuresRetryWithStableIds()
+    {
+        using var fixture = new Fixture();
+        var source = await fixture.AddAsync();
+        await fixture.Plugin.DecideAsync("one", DomainReview(source.SourceId, "one"));
+        await fixture.Plugin.DecideAsync("two", DomainReview(source.SourceId, "two"));
+        var original = fixture.Host.Folders["synthetic.catalog"][source.SourceId];
+        fixture.Host.Locked = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Plugin.SetSenderDomainAsync(source.SourceId, "pay.example.test", "Merchant", false));
+        Assert.Equal(original, fixture.Host.Folders["synthetic.catalog"][source.SourceId]);
+        Assert.Equal("", fixture.Plugin.SenderDomainRules(source.SourceId));
+        fixture.Host.Locked = false;
+        fixture.Host.FailImportAt = fixture.Host.Imports.Count + 2;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Plugin.SetSenderDomainAsync(source.SourceId, "pay.example.test", "Merchant", false));
+        fixture.Host.FailImportAt = null;
+        var fresh = new PurchaseInboxPlugin(fixture.Host);
+        await fresh.LoadAsync();
+        await fresh.SetSenderDomainAsync(source.SourceId, "pay.example.test", "Merchant", false);
+        Assert.All(fixture.Host.Imports.TakeLast(2), b => Assert.Equal("p-Merchant", b.Records[0].FolderSegments[1]));
+        fixture.Host.FailImportAt = fixture.Host.Imports.Count + 2;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fresh.SetSenderDomainAsync(source.SourceId, "pay.example.test", null, true));
+        fixture.Host.FailImportAt = null;
+        fresh = new PurchaseInboxPlugin(fixture.Host);
+        await fresh.LoadAsync();
+        await fresh.SetSenderDomainAsync(source.SourceId, "pay.example.test", null, true);
+        Assert.All(fixture.Host.Imports.TakeLast(2), b => Assert.Equal("p-Unknown seller", b.Records[0].FolderSegments[1]));
+        Assert.Equal(2, fixture.Host.Imports.SelectMany(b => b.Records).Select(r => r.Id).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task SellerAliasesRemainCaseInsensitiveAfterReloadAndRejectConflictsAndCycles()
+    {
+        using var fixture = new Fixture();
+        var source = await fixture.AddAsync();
+        await fixture.Plugin.MergeSellersAsync(source.SourceId, "raw", "Middle");
+        var fresh = new PurchaseInboxPlugin(fixture.Host);
+        await fresh.LoadAsync();
+        await fresh.MergeSellersAsync(source.SourceId, "MIDDLE", "Canonical");
+        await fresh.DecideAsync("one", SellerReview(source.SourceId, "one"));
+        Assert.Equal("p-Canonical", fixture.Host.Imports.Last().Records[0].FolderSegments[1]);
+        await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fresh.MergeSellersAsync(source.SourceId, "CANONICAL", "RAW"));
+        await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fresh.MergeSellersAsync(source.SourceId, "Same", "SAME"));
+        var folder = fixture.Host.Folders["synthetic.catalog"][source.SourceId];
+        var json = folder.Properties[PurchaseInboxPlugin.StateProperty];
+        // Deliberately corrupt the persisted map with conflicting case variants.
+        json = json.Replace("\"raw\":\"Canonical\"", "\"raw\":\"Canonical\",\"RAW\":\"Different\"");
+        fixture.Host.Folders["synthetic.catalog"][source.SourceId] = folder with
+        { Properties = new Dictionary<string, string> { [PurchaseInboxPlugin.StateProperty] = json } };
+        fresh = new PurchaseInboxPlugin(fixture.Host);
+        await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fresh.LoadAsync());
+        Assert.Empty(fresh.Snapshot());
+    }
+
+    private static ReviewItem DomainReview(string sourceId, string id)
+    {
+        var review = SellerReview(sourceId, id);
+        return review with
+        {
+            Finding = review.Finding with
+            {
+                Documents = [],
+                Message = review.Finding.Message with { Seller = null },
+                Provenance = review.Finding.Provenance with { SenderDomain = "pay.example.test" },
+                Links = [new(LinkType.Irrelevant, "publisher.test", false)]
+            }
+        };
+    }
+
     private static ReviewItem SellerReview(string sourceId, string id)
     {
         var message = new Classification(DocumentType.Invoice, Disposition.Import, 1,

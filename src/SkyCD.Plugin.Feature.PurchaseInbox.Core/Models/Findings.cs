@@ -17,7 +17,7 @@ public sealed record LinkFinding(LinkType Type, string Host, bool RequiresReview
 public sealed record CodeFinding(string MaskedDisplay, string? ProtectedReference, string? Product = null, bool RequiresReview = true);
 public sealed record DocumentFinding(string Hash, Classification Classification, string? ArtifactReference);
 public sealed record Provenance(string AccountId, string CatalogId, string Folder, uint UidValidity,
-    uint Uid, DateTimeOffset? Date, string Fingerprint);
+    uint Uid, DateTimeOffset? Date, string Fingerprint, string? SenderDomain = null);
 public sealed record PurchaseFinding(string Id, string PurchaseId, Provenance Provenance,
     Classification Message, IReadOnlyList<DocumentFinding> Documents,
     IReadOnlyList<LinkFinding> Links, IReadOnlyList<CodeFinding> Codes);

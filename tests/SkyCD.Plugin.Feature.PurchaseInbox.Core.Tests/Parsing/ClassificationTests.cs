@@ -136,6 +136,31 @@ public sealed class ClassificationTests
         Assert.Equal("[redacted]", CodeDetector.Redact("License key: " + key + "\n" + key).Split('\n')[1]);
     }
 
+    [Theory]
+    [InlineData("Publisher at links.test <orders@SHOP.Example.test>", "shop.example.test")]
+    [InlineData("orders@Shop.Example.test.", "shop.example.test")]
+    [InlineData("", null)]
+    public async Task SenderDomainComesOnlyFromActualFromMailbox(string from, string? domain)
+    {
+        var mime = Encoding.UTF8.GetBytes($"From: {from}\r\nMessage-Id: <stable@example.test>\r\nSubject: Invoice\r\nContent-Type: text/plain\r\n\r\nInvoice number: INV-123\r\nPublisher: publisher.test\r\nTotal: EUR 20.00\r\nDownload: https://links.test/download\r\n");
+        var finding = await Inspect(mime);
+        Assert.Equal(domain, finding.Provenance.SenderDomain);
+        Assert.Null(finding.Message.Seller);
+        var restored = JsonSerializer.Deserialize<PurchaseFinding>(JsonSerializer.Serialize(finding))!;
+        Assert.Equal(domain, restored.Provenance.SenderDomain);
+        Assert.Equal(finding.Id, finding.PurchaseId);
+    }
+
+    [Theory]
+    [InlineData(" HTTPS://shop.test/path ")]
+    [InlineData("Seller <orders@shop.test>")]
+    [InlineData("orders@shop.test")]
+    [InlineData("127.0.0.1")]
+    [InlineData("bad..test")]
+    [InlineData("-bad.test")]
+    public void InvalidDomainRulesAreRejected(string input)
+        => Assert.Null(Core.Sources.SenderDomains.Normalize(input));
+
     internal static Task<PurchaseFinding> Inspect(byte[] bytes, Sink? sink = null, bool preview = true, bool codes = false)
         => new MessageInspector().InspectAsync(bytes, new(1, (uint)bytes.Length, DateTimeOffset.UtcNow, "orders@acme.test", "Documents", null, true),
             new("account", "catalog", "INBOX", 1, 1, DateTimeOffset.UtcNow, ""), new() { CollectCodes = codes }, sink, preview, default);

@@ -382,6 +382,100 @@ public sealed class PurchaseIntegrationTests
         Assert.Equal(original, Assert.Single(fixture.Host.Folders["synthetic.catalog"].Values));
     }
 
+    [Fact]
+    public async Task SellerMergesAreSourceScopedFlattenedAndRespectReviewDecisions()
+    {
+        using var fixture = new Fixture();
+        var first = await fixture.AddAsync();
+        var second = await fixture.AddAsync();
+        var approved = SellerReview(first.SourceId, "approved");
+        await fixture.Plugin.DecideAsync("approved", approved);
+        var ids = fixture.Host.Imports.Last().Records.Select(r => r.Id).ToArray();
+        await fixture.Plugin.DecideAsync("corrected", SellerReview(first.SourceId, "corrected") with { Seller = "Raw" });
+        await fixture.Plugin.DecideAsync("dismissed", SellerReview(first.SourceId, "dismissed") with { Decision = "Dismissed" });
+        await fixture.Plugin.DecideAsync("review", SellerReview(first.SourceId, "review") with { Decision = "Review" });
+        await fixture.Plugin.DecideAsync("other", SellerReview(second.SourceId, "other"));
+        var count = fixture.Host.Imports.Count;
+        await fixture.Plugin.MergeSellersAsync(first.SourceId, " Raw ", " Intermediate ");
+        await fixture.Plugin.MergeSellersAsync(first.SourceId, "Intermediate", "Canonical");
+        Assert.Equal(count + 2, fixture.Host.Imports.Count);
+        Assert.Equal(ids, fixture.Host.Imports.Last().Records.Select(r => r.Id));
+        Assert.All(fixture.Host.Imports.Last().Records, r => Assert.Equal("p-Canonical", r.FolderSegments[1]));
+        Assert.Equal("Dismissed", (await fixture.Plugin.GetReviewAsync("dismissed"))!.Decision);
+        Assert.Equal("Review", (await fixture.Plugin.GetReviewAsync("review"))!.Decision);
+        Assert.All(fixture.Host.Imports.Single(b => b.SourceId == second.SourceId).Records, r => Assert.Equal("p-Raw", r.FolderSegments[1]));
+        Assert.All(fixture.Host.Imports.Single(b => b.Records[0].Id == "purchase:corrected").Records, r => Assert.Equal("p-Raw", r.FolderSegments[1]));
+
+        var fresh = new PurchaseInboxPlugin(fixture.Host);
+        await fresh.LoadAsync();
+        await fresh.DecideAsync("future", SellerReview(first.SourceId, "future"));
+        Assert.Equal("p-Canonical", fixture.Host.Imports.Last().Records[0].FolderSegments[1]);
+        var incoming = SellerReview(first.SourceId, "incoming").Finding;
+        incoming = incoming with { Documents = [], Message = incoming.Message with { Seller = "Raw" } };
+        var receive = typeof(PurchaseInboxPlugin).GetMethod("ReceiveAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var sink = new Import.ProtectedFindingSink(first.SourceId, (_, _, _) => Task.CompletedTask);
+        await (Task)receive.Invoke(fresh, [fresh.Snapshot().Single(s => s.Source.SourceId == first.SourceId), incoming, sink, CancellationToken.None])!;
+        Assert.Equal("p-Canonical", fixture.Host.Imports.Last().Records[0].FolderSegments[1]);
+        var json = fixture.Host.Folders["synthetic.catalog"][first.SourceId].Properties[PurchaseInboxPlugin.StateProperty];
+        using var state = JsonDocument.Parse(json);
+        Assert.Equal("Canonical", state.RootElement.GetProperty("SellerAliases").GetProperty("Raw").GetString());
+        await fresh.RemoveSourceAsync(first.SourceId);
+        Assert.Contains("SellerAliases", fixture.Host.Folders["synthetic.catalog"][first.SourceId].Properties[PurchaseInboxPlugin.StateProperty]);
+        fixture.Host.CatalogPath = "moved.catalog";
+        fixture.Host.Folders["moved.catalog"] = new(fixture.Host.Folders["synthetic.catalog"]);
+        var moved = new PurchaseInboxPlugin(fixture.Host);
+        await moved.LoadAsync();
+        Assert.Equal("Approved", (await moved.GetReviewAsync("future"))!.Decision);
+        Assert.Contains("Canonical", fixture.Host.Folders["moved.catalog"][first.SourceId].Properties[PurchaseInboxPlugin.StateProperty]);
+        // The remaining active source carries its own aliases across a catalog move.
+        fixture.Host.CatalogPath = "synthetic.catalog";
+        await fixture.Plugin.MergeSellersAsync(second.SourceId, "Raw", "Other canonical");
+        fixture.Host.Folders["moved.catalog"] = new(fixture.Host.Folders["synthetic.catalog"]);
+        fixture.Host.CatalogPath = "moved.catalog";
+        moved = new PurchaseInboxPlugin(fixture.Host);
+        await moved.LoadAsync();
+        await moved.ConfirmDestinationAsync(second.SourceId, Path.Combine(fixture.Root, "moved"));
+        await moved.DecideAsync("other", (await moved.GetReviewAsync("other"))!);
+        Assert.Equal("p-Other canonical", fixture.Host.Imports.Last().Records[0].FolderSegments[1]);
+    }
+
+    [Fact]
+    public async Task SellerMergeFailuresCanRetryWithoutNewRecordIdentities()
+    {
+        using var fixture = new Fixture();
+        var source = await fixture.AddAsync();
+        await fixture.Plugin.DecideAsync("one", SellerReview(source.SourceId, "one"));
+        await fixture.Plugin.DecideAsync("two", SellerReview(source.SourceId, "two"));
+        var original = fixture.Host.Folders["synthetic.catalog"][source.SourceId];
+        fixture.Host.Locked = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Plugin.MergeSellersAsync(source.SourceId, "Raw", "Canonical"));
+        Assert.Equal(original, fixture.Host.Folders["synthetic.catalog"][source.SourceId]);
+        fixture.Host.Locked = false;
+        await fixture.Plugin.DecideAsync("one", SellerReview(source.SourceId, "one"));
+        Assert.Equal("p-Raw", fixture.Host.Imports.Last().Records[0].FolderSegments[1]);
+        fixture.Host.FailImportAt = fixture.Host.Imports.Count + 2;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Plugin.MergeSellersAsync(source.SourceId, "Raw", "Canonical"));
+        fixture.Host.FailImportAt = null;
+        var fresh = new PurchaseInboxPlugin(fixture.Host);
+        await fresh.LoadAsync();
+        await fresh.MergeSellersAsync(source.SourceId, "Raw", "Canonical");
+        Assert.All(fixture.Host.Imports.TakeLast(2), b => Assert.Equal("p-Canonical", b.Records[0].FolderSegments[1]));
+        Assert.Equal(2, fixture.Host.Imports.SelectMany(b => b.Records).Select(r => r.Id).Distinct().Count());
+        foreach (var pair in new[] { ("", "Target"), ("Raw", " "), ("Same", "Same"), ("Canonical", "Raw") })
+            await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fresh.MergeSellersAsync(source.SourceId, pair.Item1, pair.Item2));
+        await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fresh.MergeSellersAsync("missing", "Raw", "Target"));
+    }
+
+    private static ReviewItem SellerReview(string sourceId, string id)
+    {
+        var message = new Classification(DocumentType.Invoice, Disposition.Import, 1,
+            "Message seller", "Product", id, id, "EUR", 20, []);
+        return new ReviewItem(sourceId, new PurchaseFinding(id, id,
+            new("account", sourceId, "INBOX", 1, 1, DateTimeOffset.UtcNow, id), message,
+            [new(id, message with { Seller = "Raw" }, null)], [], []), [])
+        { Decision = "Approved" };
+    }
+
     private sealed record PersistedState(PurchaseSource Source, string Credential,
         Dictionary<string, string> Values, Dictionary<string, ReviewItem> Reviews);
 
@@ -442,12 +536,14 @@ public sealed class PurchaseIntegrationTests
             folders[folder.SourceId] = folder;
             return Task.CompletedTask;
         }
+        public int? FailImportAt { get; set; }
         public List<SourceRecordImport> Imports { get; } = [];
         public TaskCompletionSource Imported { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task ImportAsync(SourceRecordImport batch, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Assert.NotNull(CatalogPath); Assert.Equal(CatalogPath, batch.CatalogPath);
+            if (Imports.Count + 1 == FailImportAt) throw new InvalidOperationException("Synthetic import failure");
             Imports.Add(batch); Imported.TrySetResult(); return Task.CompletedTask;
         }
     }

@@ -65,6 +65,15 @@ public sealed class PurchaseManagementView : UserControl, IDisposable
             if (confirmRemove.IsChecked != true) { status.Text = "Confirm source removal first."; return; }
             await plugin.RemoveSourceAsync(Selected().Source.SourceId, lifetime.Token); confirmRemove.IsChecked = false;
         }));
+        panel.Children.Add(PurchaseControls.Text("Merge seller names"));
+        panel.Children.Add(PurchaseControls.Text("Applies only to the selected source. Use original seller names, not folder names. Updates approved purchases and future inferred sellers; explicit seller corrections, dismissed items and items awaiting review stay unchanged. If an import fails, retry the same merge."));
+        var sellerFrom = PurchaseControls.Field(panel, "Original seller name (selected source)");
+        var sellerTo = PurchaseControls.Field(panel, "Canonical seller name (selected source)");
+        PurchaseControls.Action(panel, "Merge sellers in selected source", () => RunAsync(async () =>
+        {
+            await plugin.MergeSellersAsync(Selected().Source.SourceId, sellerFrom.Text ?? "", sellerTo.Text ?? "", lifetime.Token);
+            status.Text = "Seller aliases saved and approved purchases updated.";
+        }));
         panel.Children.Add(PurchaseControls.Text("Review purchases"));
         AutomationProperties.SetName(reviews, "Purchase review queue"); panel.Children.Add(reviews);
         reviews.SelectionChanged += async (_, _) => await RunAsync(LoadReviewAsync);

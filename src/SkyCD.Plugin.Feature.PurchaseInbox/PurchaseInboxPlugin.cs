@@ -30,8 +30,12 @@ public sealed class PurchaseInboxPlugin : ISourceFactoryPluginCapability, ISourc
     private readonly Dictionary<string, SourceState> states = [];
     private readonly Dictionary<string, string> drafts = [];
     private readonly SemaphoreSlim persistence = new(1);
+    private readonly SemaphoreSlim reviewChanges = new(1);
     private sealed record SourceState(PurchaseSource Source, string Credential,
-        Dictionary<string, string> Values, Dictionary<string, ReviewItem> Reviews, bool Removed = false);
+        Dictionary<string, string> Values, Dictionary<string, ReviewItem> Reviews, bool Removed = false)
+    {
+        public Dictionary<string, string> SellerAliases { get; init; } = [];
+    }
     private readonly ISourceRecordImporter importer;
     private CancellationTokenSource lifetime = new();
     private string? catalog;
@@ -430,7 +434,84 @@ public sealed class PurchaseInboxPlugin : ISourceFactoryPluginCapability, ISourc
         lock (gate) { Guard(source.CatalogPath, token); states[source.Source.SourceId].Values[reference] = value; }
         await SaveAsync(source, token);
     }
+    private static string InferredSeller(ReviewItem review) =>
+        (review.Finding.Documents.FirstOrDefault(d => d.Classification.Disposition == Disposition.Import)?.Classification.Seller
+        ?? review.Finding.Message.Seller ?? "Unknown seller").Trim();
+
+    private static string ResolveSeller(Dictionary<string, string> aliases, string seller)
+    {
+        var visited = new HashSet<string>();
+        while (aliases.TryGetValue(seller, out var canonical))
+        {
+            if (!visited.Add(seller)) throw new PurchaseInboxException();
+            seller = canonical;
+        }
+        return seller;
+    }
+
+    public async Task MergeSellersAsync(string sourceId, string from, string to, CancellationToken token = default)
+    {
+        await reviewChanges.WaitAsync(token);
+        try { await MergeSellersCoreAsync(sourceId, from, to, token); }
+        finally { reviewChanges.Release(); }
+    }
+
+    private async Task MergeSellersCoreAsync(string sourceId, string from, string to, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(to)) throw new PurchaseInboxException();
+        from = from.Trim(); to = to.Trim();
+        if (from.Length == 0 || to.Length == 0 || from == to) throw new PurchaseInboxException();
+        await LoadAsync(token);
+        PurchaseSource source;
+        string canonical;
+        await persistence.WaitAsync(token);
+        try
+        {
+            SourceState updated;
+            lock (gate)
+            {
+                if (!states.TryGetValue(sourceId, out var state) || state.Removed) throw new PurchaseInboxException();
+                source = state.Source;
+                Guard(source.CatalogPath, token);
+                var aliases = new Dictionary<string, string>(state.SellerAliases);
+                canonical = ResolveSeller(aliases, to);
+                if (canonical == from) throw new PurchaseInboxException();
+                aliases[from] = canonical;
+                foreach (var raw in aliases.Keys.ToArray()) aliases[raw] = ResolveSeller(aliases, raw);
+                updated = state with { SellerAliases = aliases };
+            }
+            // Publish only after protected storage succeeds. A failed import can retry this same merge.
+            await importer.SaveFolderAsync(source.CatalogPath, new(sourceId, source.ParentId, source.Source.Label,
+                new Dictionary<string, string> { [StateProperty] = JsonSerializer.Serialize(updated) }), token);
+            lock (gate)
+            {
+                Guard(source.CatalogPath, token);
+                states[sourceId] = states[sourceId] with { SellerAliases = updated.SellerAliases };
+            }
+        }
+        finally { persistence.Release(); }
+
+        string[] keys;
+        lock (gate) keys = states[sourceId].Reviews.Keys.ToArray();
+        foreach (var key in keys)
+        {
+            var review = await GetReviewAsync(key, token);
+            if (review is not { Decision: "Approved", Seller: null }) continue;
+            bool affected;
+            lock (gate) affected = ResolveSeller(states[sourceId].SellerAliases, InferredSeller(review)) == canonical;
+            if (affected) await DecideCoreAsync(key, review, token);
+        }
+        SourcesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     public async Task DecideAsync(string key, ReviewItem review, CancellationToken token = default)
+    {
+        await reviewChanges.WaitAsync(token);
+        try { await DecideCoreAsync(key, review, token); }
+        finally { reviewChanges.Release(); }
+    }
+
+    private async Task DecideCoreAsync(string key, ReviewItem review, CancellationToken token)
     {
         PurchaseSource source;
         CancellationToken catalogToken;
@@ -444,7 +525,8 @@ public sealed class PurchaseInboxPlugin : ISourceFactoryPluginCapability, ISourc
         if (source.DestinationNeedsConfirmation) throw new PurchaseInboxException();
         var finding = review.Finding;
         var invoice = finding.Documents.FirstOrDefault(d => d.Classification.Disposition == Disposition.Import)?.Classification;
-        var seller = SafeSegment(review.Seller ?? invoice?.Seller ?? finding.Message.Seller ?? "Unknown seller");
+        string seller;
+        lock (gate) seller = SafeSegment(review.Seller ?? ResolveSeller(states[review.SourceId].SellerAliases, InferredSeller(review)));
         var order = SafeSegment(review.Product ?? invoice?.Product ?? finding.Message.Product ?? "Order") + "-" + Hash(review.OrderId ?? finding.PurchaseId)[..12];
         var folders = new[] { "Purchase Inbox", seller, order };
         var properties = new Dictionary<string, string>

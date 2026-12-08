@@ -292,8 +292,19 @@ public sealed class PurchaseIntegrationTests
         Assert.Empty(Directory.GetFileSystemEntries(destination));
         Assert.False(Assert.Single(fresh.Snapshot()).DestinationNeedsConfirmation);
         await fresh.DecideAsync(key, approval);
-        Assert.Equal("synthetic PDF buffer", await File.ReadAllTextAsync(Assert.Single(Directory.GetFiles(destination, "*.pdf", SearchOption.AllDirectories))));
+        var imported = Assert.Single(Directory.GetFiles(destination, "*.pdf", SearchOption.AllDirectories));
+        Assert.Equal("synthetic PDF buffer", await File.ReadAllTextAsync(imported));
         Assert.Equal("moved.catalog", fixture.Host.Imports.Last().CatalogPath);
+
+        var importCount = fixture.Host.Imports.Count;
+        await File.WriteAllTextAsync(imported, "untrusted PDF buffer");
+        await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fresh.DecideAsync(key, approval));
+        Assert.Equal("untrusted PDF buffer", await File.ReadAllTextAsync(imported));
+        Assert.Equal(importCount, fixture.Host.Imports.Count);
+        File.Delete(imported);
+        await fresh.DecideAsync(key, approval);
+        Assert.Equal("synthetic PDF buffer", await File.ReadAllTextAsync(imported));
+        Assert.Equal(importCount + 1, fixture.Host.Imports.Count);
     }
 
     [Theory]

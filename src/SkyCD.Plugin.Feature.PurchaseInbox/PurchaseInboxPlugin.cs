@@ -679,10 +679,18 @@ public sealed class PurchaseInboxPlugin : ISourceFactoryPluginCapability, ISourc
             CheckDestination(directory); Directory.CreateDirectory(directory);
             var file = Path.Combine(directory, Hash(document.Hash) + ".pdf");
             CheckDestination(file);
-            if (!File.Exists(file))
+            var expectedBytes = Convert.FromBase64String(encoded);
+            if (File.Exists(file))
+            {
+                await using var existing = File.OpenRead(file);
+                if (existing.Length != expectedBytes.Length ||
+                    !(await SHA256.HashDataAsync(existing, token)).AsSpan().SequenceEqual(SHA256.HashData(expectedBytes)))
+                    throw new PurchaseInboxException();
+            }
+            else
             {
                 var temporary = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                try { await File.WriteAllBytesAsync(temporary, Convert.FromBase64String(encoded), token); File.Move(temporary, file, false); }
+                try { await File.WriteAllBytesAsync(temporary, expectedBytes, token); File.Move(temporary, file, false); }
                 finally { if (File.Exists(temporary)) File.Delete(temporary); }
             }
             records.Add(new("document:" + document.Hash, folders, document.Classification.Type + ".pdf", file, properties));

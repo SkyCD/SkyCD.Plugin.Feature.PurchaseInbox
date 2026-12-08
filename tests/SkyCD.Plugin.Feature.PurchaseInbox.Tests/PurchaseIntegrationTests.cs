@@ -352,7 +352,7 @@ public sealed class PurchaseIntegrationTests
 
     private sealed class Fixture : IDisposable
     {
-        public string Root { get; } = Path.Combine(Path.GetTempPath(), "purchase-tests-" + Guid.NewGuid().ToString("N"));
+        public string Root { get; } = Path.Combine(AppContext.BaseDirectory, "purchase-tests-" + Guid.NewGuid().ToString("N"));
         public Host Host { get; } = new();
         public TaskCompletionSource Connected { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Disposed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

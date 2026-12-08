@@ -94,7 +94,7 @@ public sealed class MessageInspector(IPdfInspector? pdfInspector = null)
             var isText = part.ContentType.IsMimeType("text", "plain") && !(part.FileName?.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ?? false);
             var inspection = isText
                 ? bytes.Length <= options.MaxTextCharacters ? new PdfInspection(true, Encoding.UTF8.GetString(bytes), null) : new PdfInspection(false, "", "text-size-limit")
-                : pdf.Inspect(bytes, options, ct);
+                : await pdf.InspectAsync(bytes, options, ct);
             var result = inspection.Parsed ? classifier.Classify(inspection.Text, true)
                 : new Classification(DocumentType.Unknown, Disposition.Review, 0, null, null, null, null, null, null, [inspection.ReviewReason!]);
             CollectCodes(inspection.Text, result.Disposition != Disposition.Skip, result.Product);

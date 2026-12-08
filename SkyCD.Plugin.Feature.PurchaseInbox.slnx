@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/SkyCD.PurchaseInbox.PdfWorker/SkyCD.PurchaseInbox.PdfWorker.csproj" />
     <Project Path="src/SkyCD.Plugin.Feature.PurchaseInbox.Core/SkyCD.Plugin.Feature.PurchaseInbox.Core.csproj" />
     <Project Path="src/SkyCD.Plugin.Feature.PurchaseInbox/SkyCD.Plugin.Feature.PurchaseInbox.csproj" />
   </Folder>

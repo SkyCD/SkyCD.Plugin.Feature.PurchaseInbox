@@ -22,20 +22,23 @@ internal static class MimeFixtures
     }
 
     // Synthetic PDF with exact xref offsets; no third-party fixture licensing or external files.
-    internal static byte[] Pdf(string text)
+    internal static byte[] Pdf(string text, int pageCount = 1)
     {
         var content = "BT /F1 12 Tf 20 700 Td (" + text.Replace("\\", "\\\\").Replace("(", "\\(").Replace(")", "\\)") + ") Tj ET";
         string[] objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", $"<< /Length {Encoding.ASCII.GetByteCount(content)} >>\nstream\n{content}\nendstream"];
+        var kids = "3 0 R " + string.Join(" ", Enumerable.Range(6, pageCount - 1).Select(i => $"{i} 0 R"));
+        objects[1] = $"<< /Type /Pages /Kids [{kids}] /Count {pageCount} >>";
+        objects = [.. objects, .. Enumerable.Repeat(objects[2], pageCount - 1)];
         var pdf = new StringBuilder("%PDF-1.4\n");
         var offsets = new List<int>();
         for (var i = 0; i < objects.Length; i++)
         { offsets.Add(pdf.Length); pdf.Append($"{i + 1} 0 obj\n{objects[i]}\nendobj\n"); }
         var xref = pdf.Length;
-        pdf.Append($"xref\n0 6\n0000000000 65535 f \n");
+        pdf.Append($"xref\n0 {objects.Length + 1}\n0000000000 65535 f \n");
         foreach (var offset in offsets) pdf.Append($"{offset:D10} 00000 n \n");
-        pdf.Append($"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+        pdf.Append($"trailer\n<< /Size {objects.Length + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
         return Encoding.ASCII.GetBytes(pdf.ToString());
     }
 }

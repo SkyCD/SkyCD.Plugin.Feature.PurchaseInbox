@@ -86,11 +86,11 @@ public sealed class ClassificationTests
     }
 
     [Fact]
-    public void PdfRejectsInvalidSignatureAndEmptyImageOnlyDocument()
+    public async Task PdfRejectsInvalidSignatureAndEmptyImageOnlyDocument()
     {
         var inspector = new PdfInspector();
-        Assert.False(inspector.Inspect([1, 2, 3], new(), default).Parsed);
-        Assert.Equal("image-only-pdf", inspector.Inspect(MimeFixtures.Pdf(""), new(), default).ReviewReason);
+        Assert.False((await inspector.InspectAsync([1, 2, 3], new(), default)).Parsed);
+        Assert.Equal("image-only-pdf", (await inspector.InspectAsync(MimeFixtures.Pdf(""), new(), default)).ReviewReason);
     }
 
     [Fact]

@@ -89,6 +89,7 @@ public sealed class PurchaseIntegrationTests
         Assert.DoesNotContain("synthetic-password", retained);
         Assert.Contains("bearer-secret", await fixture.Plugin.RevealAsync(protectedLink));
         var fresh = new PurchaseInboxPlugin(fixture.Host);
+        await fixture.Host.RegisterAsync(fresh);
         await fresh.ActivateAsync();
         Assert.Empty(fresh.Snapshot().Select(source => source.Source));
         Assert.Empty(fresh.Accounts());
@@ -125,7 +126,7 @@ public sealed class PurchaseIntegrationTests
             Assert.StartsWith("p-Corrected product-", record.FolderSegments[2]);
         });
         var fresh = new PurchaseInboxPlugin(fixture.Host);
-        await fresh.LoadAsync();
+        await fixture.Host.RegisterAsync(fresh);
         await fresh.DecideAsync(key, (await fresh.GetReviewAsync(key))!);
         Assert.Equal(updated.Records.Select(record => record.Id), fixture.Host.Imports.Last().Records.Select(record => record.Id));
         Assert.All(fixture.Host.Imports.Last().Records, record => Assert.Equal(updated.Records[0].FolderSegments, record.FolderSegments));
@@ -192,7 +193,7 @@ public sealed class PurchaseIntegrationTests
         await fixture.AddAsync(); await fixture.Plugin.ActivateAsync();
         await fixture.Connected.Task.WaitAsync(TimeSpan.FromSeconds(10));
         fixture.Host.CatalogPath = null;
-        fixture.Plugin.OnCatalogLifecycle(CatalogLifecycle.Closed, null);
+        await fixture.Host.UnregisterAsync(fixture.Plugin);
         await fixture.Plugin.DeactivateAsync().WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Empty(fixture.Host.Imports);
         await Assert.ThrowsAnyAsync<Exception>(() => fixture.AddAsync());
@@ -219,16 +220,17 @@ public sealed class PurchaseIntegrationTests
     }
 
     [Fact]
-    public async Task CatalogSwitchRequiresExplicitLifecycleAndRestoresMatchingSources()
+    public async Task CatalogSwitchUnregistersOldScopesAndRestoresMatchingSources()
     {
         using var fixture = new Fixture();
         var source = await fixture.AddAsync();
         fixture.Host.CatalogPath = "other.catalog";
         await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fixture.AddAsync());
-        fixture.Plugin.OnCatalogLifecycle(CatalogLifecycle.Opened, "other.catalog");
+        await fixture.Host.UnregisterAsync(fixture.Plugin);
+        await fixture.Host.RegisterAsync(fixture.Plugin);
         Assert.Empty(fixture.Plugin.Snapshot().Select(source => source.Source));
         fixture.Host.CatalogPath = "synthetic.catalog";
-        fixture.Plugin.OnCatalogLifecycle(CatalogLifecycle.Opened, "synthetic.catalog");
+        await fixture.Host.RegisterAsync(fixture.Plugin);
         Assert.Equal(source.SourceId, Assert.Single(fixture.Plugin.Snapshot().Select(source => source.Source)).SourceId);
         await fixture.Plugin.DeactivateAsync();
     }
@@ -269,6 +271,7 @@ public sealed class PurchaseIntegrationTests
             }
         };
         var fresh = new PurchaseInboxPlugin(fixture.Host);
+        await fixture.Host.RegisterAsync(fresh);
         await fresh.ActivateAsync();
         var restored = Assert.Single(fresh.Snapshot());
         Assert.Equal("moved.catalog", restored.CatalogPath);
@@ -287,6 +290,7 @@ public sealed class PurchaseIntegrationTests
         await fresh.DeactivateAsync();
         var destination = Path.Combine(fixture.Root, "confirmed");
         Assert.False(Directory.Exists(destination));
+        await fixture.Host.RebindAsync(fresh, source.SourceId, destination);
         await fresh.ConfirmDestinationAsync(source.SourceId, destination);
         Assert.True(Directory.Exists(destination));
         Assert.Empty(Directory.GetFileSystemEntries(destination));
@@ -319,7 +323,7 @@ public sealed class PurchaseIntegrationTests
         fixture.Host.CatalogPath = "moved.catalog";
         fixture.Host.Folders["moved.catalog"] = new(fixture.Host.Folders["synthetic.catalog"]);
         var fresh = new PurchaseInboxPlugin(fixture.Host);
-        await fresh.LoadAsync();
+        await fixture.Host.RegisterAsync(fresh);
         var destination = Path.Combine(fixture.Root, "confirmation-target");
         var before = fixture.Host.Folders["moved.catalog"][source.SourceId];
         using var cancellation = new CancellationTokenSource();
@@ -345,7 +349,7 @@ public sealed class PurchaseIntegrationTests
         }
         fixture.Host.CatalogPath = "moved.catalog";
         var reloaded = new PurchaseInboxPlugin(fixture.Host);
-        await reloaded.LoadAsync();
+        await fixture.Host.RegisterAsync(reloaded);
         Assert.True(Assert.Single(reloaded.Snapshot()).DestinationNeedsConfirmation);
     }
 
@@ -363,8 +367,10 @@ public sealed class PurchaseIntegrationTests
         fixture.Host.CatalogPath = "moved.catalog";
         fixture.Host.Folders["moved.catalog"] = new(fixture.Host.Folders["synthetic.catalog"]);
         var fresh = new PurchaseInboxPlugin(fixture.Host, () => new Transport(fixture, false), Path.Combine(fixture.Root, "fresh-checkpoints"));
-        await fresh.LoadAsync();
-        await fresh.ConfirmDestinationAsync(source.SourceId, Path.Combine(fixture.Root, "moved-invoices"));
+        await fixture.Host.RegisterAsync(fresh);
+        var destination = Path.Combine(fixture.Root, "moved-invoices");
+        await fixture.Host.RebindAsync(fresh, source.SourceId, destination);
+        await fresh.ConfirmDestinationAsync(source.SourceId, destination);
         var state = Assert.Single(fresh.Snapshot());
         await fresh.UpdateAsync(source.SourceId, state.Account, state.Options with { Rescan = true });
         var scanned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -393,11 +399,10 @@ public sealed class PurchaseIntegrationTests
         Assert.Equal(0, fixture.Plugin.DraftCount);
         var saved = await fixture.Plugin.ProtectAccountAsync(account, "private-password", CancellationToken.None);
         Assert.Empty(fixture.Host.Folders);
-        var setup = new PurchaseSource(new("", "imap", "Draft", "", "Purchase Inbox", "Draft"), "synthetic.catalog", null, saved, new());
-        var json = JsonSerializer.Serialize(setup);
-        Assert.DoesNotContain("private-password", json);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fixture.Plugin.AddSourceAsync(
-            new("imap", "Draft", fixture.Root, "Purchase Inbox", "Draft") { Settings = new Dictionary<string, string?> { ["purchase.setup"] = json } }, cancelled.Token));
+        Assert.DoesNotContain("private-password", JsonSerializer.Serialize(saved));
+        Assert.ThrowsAny<OperationCanceledException>(() => fixture.Plugin.CreateLiveSettings(
+            "synthetic.catalog", null, account, new(), "private-password", cancelled.Token));
+        await fixture.Plugin.RemoveSecretAsync(saved.SecretReference, CancellationToken.None);
         Assert.Equal(0, fixture.Plugin.DraftCount);
         Assert.Empty(fixture.Host.Folders);
         saved = await fixture.Plugin.ProtectAccountAsync(account, "password", CancellationToken.None);
@@ -419,6 +424,7 @@ public sealed class PurchaseIntegrationTests
             { [PurchaseInboxPlugin.StateProperty] = JsonSerializer.Serialize(state) }
         };
         var fresh = new PurchaseInboxPlugin(fixture.Host);
+        await fixture.Host.RegisterAsync(fresh);
         await fresh.ActivateAsync();
         Assert.True(Assert.Single(fresh.Snapshot()).DestinationNeedsConfirmation);
         Assert.Empty(fixture.Host.Imports);
@@ -433,7 +439,7 @@ public sealed class PurchaseIntegrationTests
         var original = Assert.Single(fixture.Host.Folders["synthetic.catalog"].Values);
         fixture.Host.Locked = true;
         var fresh = new PurchaseInboxPlugin(fixture.Host);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => fresh.LoadAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Host.RegisterAsync(fresh));
         Assert.Empty(fresh.Snapshot());
         Assert.Equal(original, Assert.Single(fixture.Host.Folders["synthetic.catalog"].Values));
     }
@@ -463,7 +469,7 @@ public sealed class PurchaseIntegrationTests
         Assert.All(fixture.Host.Imports.Single(b => b.Records[0].Id == "purchase:corrected").Records, r => Assert.Equal("p-Raw", r.FolderSegments[1]));
 
         var fresh = new PurchaseInboxPlugin(fixture.Host);
-        await fresh.LoadAsync();
+        await fixture.Host.RegisterAsync(fresh);
         await fresh.DecideAsync("future", SellerReview(first.SourceId, "future"));
         Assert.Equal("p-Canonical", fixture.Host.Imports.Last().Records[0].FolderSegments[1]);
         var incoming = SellerReview(first.SourceId, "incoming").Finding;
@@ -480,7 +486,7 @@ public sealed class PurchaseIntegrationTests
         fixture.Host.CatalogPath = "moved.catalog";
         fixture.Host.Folders["moved.catalog"] = new(fixture.Host.Folders["synthetic.catalog"]);
         var moved = new PurchaseInboxPlugin(fixture.Host);
-        await moved.LoadAsync();
+        await fixture.Host.RegisterAsync(moved);
         Assert.Equal("Approved", (await moved.GetReviewAsync("future"))!.Decision);
         Assert.Contains("Canonical", fixture.Host.Folders["moved.catalog"][first.SourceId].Properties[PurchaseInboxPlugin.StateProperty]);
         // The remaining active source carries its own aliases across a catalog move.
@@ -489,8 +495,10 @@ public sealed class PurchaseIntegrationTests
         fixture.Host.Folders["moved.catalog"] = new(fixture.Host.Folders["synthetic.catalog"]);
         fixture.Host.CatalogPath = "moved.catalog";
         moved = new PurchaseInboxPlugin(fixture.Host);
-        await moved.LoadAsync();
-        await moved.ConfirmDestinationAsync(second.SourceId, Path.Combine(fixture.Root, "moved"));
+        await fixture.Host.RegisterAsync(moved);
+        var destination = Path.Combine(fixture.Root, "moved");
+        await fixture.Host.RebindAsync(moved, second.SourceId, destination);
+        await moved.ConfirmDestinationAsync(second.SourceId, destination);
         await moved.DecideAsync("other", (await moved.GetReviewAsync("other"))!);
         Assert.Equal("p-Other canonical", fixture.Host.Imports.Last().Records[0].FolderSegments[1]);
     }
@@ -513,7 +521,7 @@ public sealed class PurchaseIntegrationTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Plugin.MergeSellersAsync(source.SourceId, "Raw", "Canonical"));
         fixture.Host.FailImportAt = null;
         var fresh = new PurchaseInboxPlugin(fixture.Host);
-        await fresh.LoadAsync();
+        await fixture.Host.RegisterAsync(fresh);
         await fresh.MergeSellersAsync(source.SourceId, "Raw", "Canonical");
         Assert.All(fixture.Host.Imports.TakeLast(2), b => Assert.Equal("p-Canonical", b.Records[0].FolderSegments[1]));
         Assert.Equal(2, fixture.Host.Imports.SelectMany(b => b.Records).Select(r => r.Id).Distinct().Count());
@@ -547,7 +555,7 @@ public sealed class PurchaseIntegrationTests
         Assert.Equal(ids, fixture.Host.Imports.Last().Records.Select(r => r.Id));
         Assert.Equal("p-Merchant", fixture.Host.Imports.Last().Records[0].FolderSegments[1]);
         var fresh = new PurchaseInboxPlugin(fixture.Host);
-        await fresh.LoadAsync();
+        await fixture.Host.RegisterAsync(fresh);
         var incoming = DomainReview(source.SourceId, "future").Finding;
         var receive = typeof(PurchaseInboxPlugin).GetMethod("ReceiveAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var sink = new Import.ProtectedFindingSink(source.SourceId, (_, _, _) => Task.CompletedTask);
@@ -561,7 +569,7 @@ public sealed class PurchaseIntegrationTests
         await fresh.SetSenderDomainAsync(source.SourceId, "pay.example.test", null, true);
         Assert.All(fixture.Host.Imports.TakeLast(2), b => Assert.Equal("p-Unknown seller", b.Records[0].FolderSegments[1]));
         fresh = new PurchaseInboxPlugin(fixture.Host);
-        await fresh.LoadAsync();
+        await fixture.Host.RegisterAsync(fresh);
         Assert.Contains("shared / excluded", fresh.SenderDomainRules(source.SourceId));
         await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fresh.SetSenderDomainAsync(source.SourceId, "PAY.EXAMPLE.TEST", "Blanket", false));
         await fresh.DecideAsync("future-shared", DomainReview(source.SourceId, "future-shared"));
@@ -594,14 +602,14 @@ public sealed class PurchaseIntegrationTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Plugin.SetSenderDomainAsync(source.SourceId, "pay.example.test", "Merchant", false));
         fixture.Host.FailImportAt = null;
         var fresh = new PurchaseInboxPlugin(fixture.Host);
-        await fresh.LoadAsync();
+        await fixture.Host.RegisterAsync(fresh);
         await fresh.SetSenderDomainAsync(source.SourceId, "pay.example.test", "Merchant", false);
         Assert.All(fixture.Host.Imports.TakeLast(2), b => Assert.Equal("p-Merchant", b.Records[0].FolderSegments[1]));
         fixture.Host.FailImportAt = fixture.Host.Imports.Count + 2;
         await Assert.ThrowsAsync<InvalidOperationException>(() => fresh.SetSenderDomainAsync(source.SourceId, "pay.example.test", null, true));
         fixture.Host.FailImportAt = null;
         fresh = new PurchaseInboxPlugin(fixture.Host);
-        await fresh.LoadAsync();
+        await fixture.Host.RegisterAsync(fresh);
         await fresh.SetSenderDomainAsync(source.SourceId, "pay.example.test", null, true);
         Assert.All(fixture.Host.Imports.TakeLast(2), b => Assert.Equal("p-Unknown seller", b.Records[0].FolderSegments[1]));
         Assert.Equal(2, fixture.Host.Imports.SelectMany(b => b.Records).Select(r => r.Id).Distinct().Count());
@@ -614,7 +622,7 @@ public sealed class PurchaseIntegrationTests
         var source = await fixture.AddAsync();
         await fixture.Plugin.MergeSellersAsync(source.SourceId, "raw", "Middle");
         var fresh = new PurchaseInboxPlugin(fixture.Host);
-        await fresh.LoadAsync();
+        await fixture.Host.RegisterAsync(fresh);
         await fresh.MergeSellersAsync(source.SourceId, "MIDDLE", "Canonical");
         await fresh.DecideAsync("one", SellerReview(source.SourceId, "one"));
         Assert.Equal("p-Canonical", fixture.Host.Imports.Last().Records[0].FolderSegments[1]);
@@ -627,7 +635,7 @@ public sealed class PurchaseIntegrationTests
         fixture.Host.Folders["synthetic.catalog"][source.SourceId] = folder with
         { Properties = new Dictionary<string, string> { [PurchaseInboxPlugin.StateProperty] = json } };
         fresh = new PurchaseInboxPlugin(fixture.Host);
-        await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fresh.LoadAsync());
+        await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fixture.Host.RegisterAsync(fresh));
         Assert.Empty(fresh.Snapshot());
     }
 
@@ -671,12 +679,25 @@ public sealed class PurchaseIntegrationTests
         {
             Plugin = new(Host, () => new Transport(this, block), Path.Combine(Root, "checkpoints"));
         }
-        public async Task<SourceConfiguration> AddAsync()
+        public async Task<PurchaseSourceConfiguration> AddAsync()
         {
-            var account = await Plugin.ProtectAccountAsync(new("synthetic-account", "Test account", "imap.example.test", 993, ImapTlsMode.ImplicitTls, "test@example.test"), "synthetic-password", CancellationToken.None);
-            var setup = new PurchaseSource(new("", "imap", "Test account", "", "Purchase Inbox", "Purchases"), "synthetic.catalog", "parent", account, new());
-            return await Plugin.AddSourceAsync(new("imap", "Test account", Path.Combine(Root, "invoices"), "Purchase Inbox", "Purchases")
-            { Settings = new Dictionary<string, string?> { ["purchase.setup"] = JsonSerializer.Serialize(setup) } });
+            const string catalogPath = "synthetic.catalog";
+            var account = new ImapAccount("synthetic-account", "Test account", "imap.example.test", 993,
+                ImapTlsMode.ImplicitTls, "test@example.test");
+            var settings = Plugin.CreateLiveSettings(catalogPath, "parent", account, new(), "synthetic-password", CancellationToken.None);
+            var state = JsonSerializer.Deserialize<PersistedState>(settings[PurchaseInboxPlugin.StateProperty]!)!;
+            var id = state.Source.Source.SourceId;
+            var destination = Path.Combine(Root, "invoices");
+            Directory.CreateDirectory(destination);
+            if (!Host.Folders.TryGetValue(catalogPath, out var folders))
+            {
+                Host.Folders[catalogPath] = folders = [];
+            }
+
+            folders.Add(id, new TestFolder(id, "parent", "Purchases", destination,
+                settings.ToDictionary(entry => entry.Key, entry => entry.Value!)));
+            await Host.RegisterAsync(Plugin);
+            return Plugin.Snapshot().Single(entry => entry.Source.SourceId == id).Source;
         }
         public void Dispose() { if (Directory.Exists(Root)) Directory.Delete(Root, true); }
     }
@@ -695,36 +716,148 @@ public sealed class PurchaseIntegrationTests
         public Task<byte[]> FetchMessageAsync(uint uid, int maximumBytes, CancellationToken token) { fixture.TransportRead.TrySetResult(); return Task.FromResult(Mail); }
         public ValueTask DisposeAsync() { fixture.Disposed.TrySetResult(); return ValueTask.CompletedTask; }
     }
-    private sealed class Host : ISourceRecordImporter
+    private sealed record TestFolder(string Id, string? ParentId, string Label, string Destination,
+        IReadOnlyDictionary<string, string> Properties);
+
+    private sealed record ImportBatch(string CatalogPath, string SourceId, string? CatalogParentId, List<ImportedRecord> Records);
+
+    private sealed record ImportedRecord(string Id, IReadOnlyList<string> FolderSegments, string Name, string? FilePath,
+        IReadOnlyDictionary<string, object?> Properties);
+
+    private sealed record ScopedToken(string CatalogPath, string SourceId) : ICatalogMediaToken;
+
+    private sealed class Host : ICatalogService
     {
+        private readonly Dictionary<PurchaseInboxPlugin, List<ScopedToken>> registrations = [];
+        private readonly HashSet<ScopedToken> tokens = new(ReferenceEqualityComparer.Instance);
         public string? CatalogPath { get; set; } = "synthetic.catalog";
-        public Dictionary<string, Dictionary<string, SourceFolderState>> Folders { get; } = [];
+        public string? OpenedCatalogPath => CatalogPath;
+        public Dictionary<string, Dictionary<string, TestFolder>> Folders { get; } = [];
         public bool Locked { get; set; }
-        public Task<IReadOnlyList<SourceFolderState>> ReadFoldersAsync(string catalogPath, CancellationToken cancellationToken = default)
+        public int? FailImportAt { get; set; }
+        public List<ImportBatch> Imports { get; } = [];
+        public TaskCompletionSource Imported { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task RegisterAsync(PurchaseInboxPlugin plugin)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            Assert.Equal(CatalogPath, catalogPath);
-            if (Locked) throw new InvalidOperationException("Locked catalog");
-            return Task.FromResult<IReadOnlyList<SourceFolderState>>(Folders.GetValueOrDefault(catalogPath)?.Values.ToArray() ?? []);
+            if (Locked)
+            {
+                throw new InvalidOperationException("Locked catalog");
+            }
+
+            if (CatalogPath is not { } path || !Folders.TryGetValue(path, out var folders))
+            {
+                return;
+            }
+
+            if (!registrations.TryGetValue(plugin, out var registered))
+            {
+                registrations[plugin] = registered = [];
+            }
+
+            foreach (var folder in folders.Values.ToArray())
+            {
+                if (registered.Any(token => token.CatalogPath == path && token.SourceId == folder.Id))
+                {
+                    continue;
+                }
+
+                var token = new ScopedToken(path, folder.Id);
+                var properties = folder.Properties.ToDictionary(entry => entry.Key, entry => (object?)entry.Value);
+                properties["skycd.live_source_root"] = folder.Destination;
+                tokens.Add(token);
+                try
+                {
+                    await plugin.RegisterAsync(new CatalogRecord(folder.Id, folder.Label, CatalogRecordKind.Folder)
+                    {
+                        ParentId = folder.ParentId,
+                        SourceType = Assert.Single(plugin.SupportedFolderTypes),
+                        Properties = properties
+                    }, token, CancellationToken.None);
+                    registered.Add(token);
+                }
+                catch
+                {
+                    tokens.Remove(token);
+                    throw;
+                }
+            }
         }
-        public Task SaveFolderAsync(string catalogPath, SourceFolderState folder, CancellationToken cancellationToken = default)
+
+        public async Task UnregisterAsync(PurchaseInboxPlugin plugin)
+        {
+            if (registrations.Remove(plugin, out var registered))
+            {
+                foreach (var token in registered)
+                {
+                    tokens.Remove(token);
+                    await plugin.UnregisterAsync(token, CancellationToken.None);
+                }
+            }
+        }
+
+        public async Task RebindAsync(PurchaseInboxPlugin plugin, string id, string destination)
+        {
+            Directory.CreateDirectory(destination);
+            await UnregisterAsync(plugin);
+            var folders = Folders[CatalogPath!];
+            folders[id] = folders[id] with { Destination = destination };
+            await RegisterAsync(plugin);
+        }
+
+        public Task UpsertAsync(ICatalogMediaToken token, CatalogRecord record, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Assert.Equal(CatalogPath, catalogPath);
-            if (Locked) throw new InvalidOperationException("Locked catalog");
-            if (!Folders.TryGetValue(catalogPath, out var folders)) Folders[catalogPath] = folders = [];
-            folders[folder.SourceId] = folder;
+            var scope = Assert.IsType<ScopedToken>(token);
+            Assert.Contains(scope, tokens);
+            Assert.Equal(CatalogPath, scope.CatalogPath);
+            var folders = Folders[scope.CatalogPath];
+            var folder = folders[scope.SourceId];
+            if (Locked)
+            {
+                throw new InvalidOperationException("Locked catalog");
+            }
+
+            if (record.Kind == CatalogRecordKind.Folder)
+            {
+                Assert.Equal(folder.Id, record.Id);
+                folders[folder.Id] = folder with
+                {
+                    Properties = record.Properties.ToDictionary(entry => entry.Key, entry => Assert.IsType<string>(entry.Value))
+                };
+                if (Imports.Count != 0)
+                {
+                    Imported.TrySetResult();
+                }
+                return Task.CompletedTask;
+            }
+
+            if (record.Id.StartsWith("purchase:", StringComparison.Ordinal))
+            {
+                if (Imports.Count + 1 == FailImportAt)
+                {
+                    throw new InvalidOperationException("Synthetic import failure");
+                }
+
+                Imports.Add(new ImportBatch(scope.CatalogPath, scope.SourceId, folder.ParentId, []));
+            }
+
+            var batch = Imports.Last();
+            Assert.Equal(scope.SourceId, batch.SourceId);
+            var segments = record.SourceFilePath is { } file
+                ? Path.GetRelativePath(folder.Destination, file).Split(Path.DirectorySeparatorChar)
+                : record.Path!.Split('/');
+            batch.Records.Add(new ImportedRecord(record.Id, segments[..^1], record.Name, record.SourceFilePath, record.Properties));
             return Task.CompletedTask;
         }
-        public int? FailImportAt { get; set; }
-        public List<SourceRecordImport> Imports { get; } = [];
-        public TaskCompletionSource Imported { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public Task ImportAsync(SourceRecordImport batch, CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            Assert.NotNull(CatalogPath); Assert.Equal(CatalogPath, batch.CatalogPath);
-            if (Imports.Count + 1 == FailImportAt) throw new InvalidOperationException("Synthetic import failure");
-            Imports.Add(batch); Imported.TrySetResult(); return Task.CompletedTask;
-        }
+
+        public IAsyncEnumerable<CatalogRecord> ReadDocumentsAsync(CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task ReplaceDocumentsAsync(IAsyncEnumerable<CatalogRecord> documents, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task DeleteAsync(ICatalogMediaToken token, string sourceRecordId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 }

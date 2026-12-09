@@ -39,30 +39,27 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
         public Dictionary<string, string> SenderDomainSellers { get; init; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> SharedSenderDomains { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     }
-    private readonly ISourceRecordImporter? importer;
     private CancellationTokenSource lifetime = new();
     private string? catalog;
     private bool active;
-    private bool loaded;
     private readonly string checkpointRoot;
     private readonly Func<IMailTransport>? transportFactory;
-    public PurchaseInboxPlugin(ICatalogService catalogService)
+    public PurchaseInboxPlugin(ICatalogService catalogService) : this(catalogService, null, null)
     {
-        liveCatalogService = catalogService;
-        checkpointRoot = DefaultCheckpointRoot;
     }
 
     private static string DefaultCheckpointRoot => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SkyCD", "PurchaseInbox", "checkpoints");
-    internal PurchaseInboxPlugin(ISourceRecordImporter importer,
-        Func<IMailTransport>? transportFactory = null, string? checkpointDirectory = null)
+
+    internal PurchaseInboxPlugin(ICatalogService catalogService, Func<IMailTransport>? transportFactory,
+        string? checkpointDirectory)
     {
-        ArgumentNullException.ThrowIfNull(importer);
-        this.importer = importer;
-        catalog = importer.CatalogPath;
+        ArgumentNullException.ThrowIfNull(catalogService);
+        liveCatalogService = catalogService;
         this.transportFactory = transportFactory;
         checkpointRoot = checkpointDirectory ?? DefaultCheckpointRoot;
     }
+
     public event EventHandler? SourcesChanged;
     public IReadOnlyList<PurchaseSource> Snapshot()
     {
@@ -75,76 +72,19 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
         if (catalog != path || OpenedCatalogPath != path)
             throw new PurchaseInboxException();
     }
-    internal async Task LoadAsync(CancellationToken token = default)
-    {
-        if (importer is null)
-        {
-            token.ThrowIfCancellationRequested();
-            return;
-        }
-
-        await persistence.WaitAsync(token);
-        try
-        {
-            string path;
-            lock (gate)
-            {
-                if (loaded || catalog == null || OpenedCatalogPath != catalog) return;
-                path = catalog;
-            }
-            var folders = await importer.ReadFoldersAsync(path, token);
-            var restored = new List<SourceState>();
-            foreach (var folder in folders)
-            {
-                if (!folder.Properties.TryGetValue(StateProperty, out var json)) continue;
-                var state = JsonSerializer.Deserialize<SourceState>(json) ?? throw new PurchaseInboxException();
-                var moved = state.Source.CatalogPath != path || state.Source.DestinationMachine != Environment.MachineName;
-                var source = state.Source with { CatalogPath = path, ParentId = folder.CatalogParentId };
-                if (source.Source.SourceId != folder.SourceId) throw new PurchaseInboxException();
-                if (moved)
-                {
-                    source.DestinationNeedsConfirmation = true;
-                    source.Paused = true;
-                    source.Status = "Needs attention";
-                    source.Error = "Catalog moved. Confirm the physical destination before resuming.";
-                }
-                var aliases = CaseInsensitiveMap(state.SellerAliases);
-                foreach (var name in aliases.Keys) _ = ResolveSeller(aliases, name);
-                restored.Add(state with
-                {
-                    Source = source,
-                    SellerAliases = aliases,
-                    SenderDomainSellers = CaseInsensitiveMap(state.SenderDomainSellers),
-                    SharedSenderDomains = new(state.SharedSenderDomains, StringComparer.OrdinalIgnoreCase)
-                });
-            }
-            lock (gate)
-            {
-                Guard(path, token);
-                foreach (var state in restored)
-                {
-                    states.Add(state.Source.Source.SourceId, state);
-                    if (!state.Removed) sources.Add(state.Source);
-                }
-                loaded = true;
-            }
-        }
-        finally { persistence.Release(); }
-    }
     private async Task SaveAsync(PurchaseSource source, CancellationToken token)
     {
         await persistence.WaitAsync(token);
         try
         {
-            SourceFolderState folder;
+            SourceState state;
             lock (gate)
             {
                 Guard(source.CatalogPath, token);
-                var state = states[source.Source.SourceId] with { Source = source };
-                folder = new(source.Source.SourceId, source.ParentId, source.Source.Label,
-                    new Dictionary<string, string> { [StateProperty] = JsonSerializer.Serialize(state) });
+                state = states[source.Source.SourceId] with { Source = source };
             }
-            await WriteFolderStateAsync(source.CatalogPath, folder, token);
+
+            await WriteFolderStateAsync(state, token);
             lock (gate) { Guard(source.CatalogPath, token); states[source.Source.SourceId] = states[source.Source.SourceId] with { Source = source }; }
         }
         finally { persistence.Release(); }
@@ -153,23 +93,6 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
     { active = true; await SynchronizeAsync(cancellationToken); }
     public async Task DeactivateAsync(CancellationToken cancellationToken = default)
     { active = false; lock (gate) { lifetime.Cancel(); drafts.Clear(); } await SynchronizeAsync(cancellationToken); }
-    public void OnCatalogLifecycle(CatalogLifecycle lifecycle, string? catalogPath)
-    {
-        if (lifecycle is not (CatalogLifecycle.Opened or CatalogLifecycle.Closed)) return;
-        lock (gate)
-        {
-            lifetime.Cancel();
-            catalog = lifecycle == CatalogLifecycle.Opened ? catalogPath : null;
-            sources.Clear(); states.Clear(); drafts.Clear(); loaded = false;
-        }
-        _ = ObserveTransitionAsync();
-    }
-    private async Task ObserveTransitionAsync()
-    {
-        try { await SynchronizeAsync(CancellationToken.None); }
-        catch { /* No raw exception, message, account or URI enters diagnostics. */ }
-        SourcesChanged?.Invoke(this, EventArgs.Empty);
-    }
     private async Task SynchronizeAsync(CancellationToken token)
     {
         await transitions.WaitAsync(token);
@@ -179,7 +102,6 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
             lock (gate) { lifetime.Cancel(); old = workers.Values.ToArray(); foreach (var worker in old) worker.Cancel.Cancel(); workers.Clear(); }
             await Task.WhenAll(old.Select(w => w.Work));
             foreach (var worker in old) worker.Cancel.Dispose();
-            await LoadAsync(token);
             lock (gate)
             {
                 lifetime.Dispose(); lifetime = new();
@@ -242,38 +164,6 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch { /* Worker failures are isolated from other accounts. */ }
     }
-    public async Task<SourceConfiguration> AddSourceAsync(SourceDraft draft, CancellationToken cancellationToken = default)
-    {
-        SavedAccount? draftAccount = null;
-        try
-        {
-            var setup = JsonSerializer.Deserialize<PurchaseSource>(draft.Settings["purchase.setup"]!) ?? throw new PurchaseInboxException();
-            draftAccount = setup.Account;
-            await LoadAsync(cancellationToken);
-            Guard(setup.CatalogPath, cancellationToken);
-            if (!Path.IsPathFullyQualified(draft.DestinationFolder)) throw new PurchaseInboxException();
-            var destination = Path.GetFullPath(draft.DestinationFolder);
-            CheckDestination(destination);
-            Directory.CreateDirectory(destination);
-            var probe = Path.Combine(destination, ".purchase-write-" + Guid.NewGuid().ToString("N"));
-            using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)) { }
-            setup.Account.Account.Validate(); setup.Options.Validate();
-            var credential = await CredentialAsync(setup.Account, cancellationToken);
-            var source = new SourceConfiguration(Guid.NewGuid().ToString("N"), "imap", setup.Account.Account.Label,
-                destination, "Purchase Inbox", string.IsNullOrWhiteSpace(draft.Label) ? setup.Account.Account.Label : draft.Label.Trim());
-            var state = setup with { Source = source };
-            lock (gate) { Guard(state.CatalogPath, cancellationToken); states.Add(source.SourceId, new(state, credential, [], [])); }
-            try { await SaveAsync(state, cancellationToken); }
-            catch { lock (gate) states.Remove(source.SourceId); throw; }
-            lock (gate) { Guard(state.CatalogPath, cancellationToken); sources.Add(state); }
-            await SynchronizeAsync(cancellationToken);
-            SourcesChanged?.Invoke(this, EventArgs.Empty);
-            return source;
-        }
-        catch (OperationCanceledException) { throw; }
-        catch { throw new PurchaseInboxException(); }
-        finally { if (draftAccount != null) await RemoveSecretAsync(draftAccount.SecretReference, CancellationToken.None); }
-    }
     public async Task RemoveSourceAsync(string sourceId, CancellationToken cancellationToken = default)
     {
         await PauseAsync(sourceId, true, cancellationToken);
@@ -288,8 +178,7 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
                 Guard(source.CatalogPath, cancellationToken);
                 retained = states[sourceId] with { Credential = "", Removed = true };
             }
-            await WriteFolderStateAsync(source.CatalogPath, new(sourceId, source.ParentId, source.Source.Label,
-                new Dictionary<string, string> { [StateProperty] = JsonSerializer.Serialize(retained) }), cancellationToken);
+            await WriteFolderStateAsync(retained, cancellationToken);
             lock (gate) { Guard(source.CatalogPath, cancellationToken); sources.Remove(source); states[sourceId] = retained; }
         }
         finally { persistence.Release(); }
@@ -346,7 +235,7 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
         if (string.IsNullOrWhiteSpace(password)) throw new PurchaseInboxException();
         lock (gate)
         {
-            Guard(catalog ?? throw new PurchaseInboxException(), token);
+            if (OpenedCatalogPath is null) throw new PurchaseInboxException();
             var reference = Guid.NewGuid().ToString("N");
             drafts.Add(reference, password);
             return Task.FromResult(new SavedAccount(account, reference));
@@ -369,16 +258,13 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
             }
             if (!Path.IsPathFullyQualified(destination)) throw new PurchaseInboxException();
             destination = Path.GetFullPath(destination);
-            if (liveCatalogService is not null)
+            var path = OpenedCatalogPath ?? throw new PurchaseInboxException();
+            var scope = GetLiveScope(path, id, token);
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (!string.Equals(Path.TrimEndingDirectorySeparator(destination),
+                Path.TrimEndingDirectorySeparator(scope.Destination), comparison))
             {
-                var path = OpenedCatalogPath ?? throw new PurchaseInboxException();
-                var scope = GetLiveScope(path, id, token);
-                var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-                if (!string.Equals(Path.TrimEndingDirectorySeparator(destination),
-                    Path.TrimEndingDirectorySeparator(scope.Destination), comparison))
-                {
-                    throw new PurchaseInboxException();
-                }
+                throw new PurchaseInboxException();
             }
 
             await PauseAsync(id, true, token);
@@ -410,12 +296,12 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
     internal Task<ScanResult> PreviewAsync(string path, ImapAccount account, string password, ScanOptions options, FindingHandler handler, CancellationToken token)
         => new PurchaseScanner(new JsonCheckpointStore(checkpointRoot), transportFactory).PreviewAsync(path, account, password, options, handler, token);
     public IReadOnlyList<PluginConfigurationDescriptor> Configurations => [new("purchase-inbox", "Purchase Inbox")];
-    public async Task<PluginConfigurationPage> CreatePageAsync(PluginConfigurationRequest request, CancellationToken cancellationToken = default)
+    public Task<PluginConfigurationPage> CreatePageAsync(PluginConfigurationRequest request, CancellationToken cancellationToken = default)
     {
-        await LoadAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         var view = new PurchaseManagementView(this);
-        return new PluginConfigurationPage(() => view,
-            _ => Task.FromResult(new PluginConfigurationResult { Success = true }), view.Dispose);
+        return Task.FromResult(new PluginConfigurationPage(() => view,
+            _ => Task.FromResult(new PluginConfigurationResult { Success = true }), view.Dispose));
     }
     private async Task ReceiveAsync(PurchaseSource source, PurchaseFinding finding, ProtectedFindingSink sink, CancellationToken token)
     {
@@ -437,13 +323,12 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
     {
         lock (gate) { return states.Values.SelectMany(s => s.Reviews.Keys).ToArray(); }
     }
-    public async Task<ReviewItem?> GetReviewAsync(string key, CancellationToken token = default)
+    public Task<ReviewItem?> GetReviewAsync(string key, CancellationToken token = default)
     {
-        await LoadAsync(token);
         lock (gate)
         {
             Guard(catalog ?? throw new PurchaseInboxException(), token);
-            return states.Values.Select(s => s.Reviews.GetValueOrDefault(key)).FirstOrDefault(r => r != null);
+            return Task.FromResult(states.Values.Select(s => s.Reviews.GetValueOrDefault(key)).FirstOrDefault(r => r != null));
         }
     }
     private async Task PersistReviewAsync(string key, ReviewItem review, string path, CancellationToken token)
@@ -514,7 +399,6 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
         if (string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(to)) throw new PurchaseInboxException();
         from = from.Trim(); to = to.Trim();
         if (from.Length == 0 || to.Length == 0 || string.Equals(from, to, StringComparison.OrdinalIgnoreCase)) throw new PurchaseInboxException();
-        await LoadAsync(token);
         PurchaseSource source;
         string canonical;
         await persistence.WaitAsync(token);
@@ -534,8 +418,7 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
                 updated = state with { SellerAliases = aliases };
             }
             // Publish only after protected storage succeeds. A failed import can retry this same merge.
-            await WriteFolderStateAsync(source.CatalogPath, new(sourceId, source.ParentId, source.Source.Label,
-                new Dictionary<string, string> { [StateProperty] = JsonSerializer.Serialize(updated) }), token);
+            await WriteFolderStateAsync(updated, token);
             lock (gate)
             {
                 Guard(source.CatalogPath, token);
@@ -576,7 +459,6 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
         await reviewChanges.WaitAsync(token);
         try
         {
-            await LoadAsync(token);
             PurchaseSource source;
             await persistence.WaitAsync(token);
             try
@@ -598,8 +480,7 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
                     }
                     updated = state with { SenderDomainSellers = mappings, SharedSenderDomains = exclusions };
                 }
-                await WriteFolderStateAsync(source.CatalogPath, new(sourceId, source.ParentId, source.Source.Label,
-                    new Dictionary<string, string> { [StateProperty] = JsonSerializer.Serialize(updated) }), token);
+                await WriteFolderStateAsync(updated, token);
                 lock (gate)
                 {
                     Guard(source.CatalogPath, token);
@@ -654,17 +535,17 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
             ["skycd.protected_finding"] = key,
             ["skycd.message_fingerprint"] = finding.Provenance.Fingerprint
         };
-        var records = new List<SourceRecord> { new("purchase:" + finding.PurchaseId, folders, "Purchase details", null, properties) };
+        var records = new List<CatalogRecord> { Record("purchase:" + finding.PurchaseId, "Purchase details", properties) };
         for (var i = 0; i < finding.Links.Count; i++)
         {
             var link = finding.Links[i];
             if (link.Type == LinkType.Irrelevant || i >= review.LinkReferences.Count) continue;
             var reference = review.LinkReferences[i];
-            records.Add(new("link:" + Hash(reference), folders, link.Type + " — " + link.Host, null,
+            records.Add(Record("link:" + Hash(reference), link.Type + " — " + link.Host,
                 new Dictionary<string, string>(properties) { ["skycd.link_kind"] = link.Type.ToString(), ["skycd.link_host"] = link.Host, ["skycd.secret_reference"] = reference }));
         }
         foreach (var code in finding.Codes.Where(c => c.ProtectedReference != null))
-            records.Add(new("code:" + Hash(code.ProtectedReference!), folders, "Activation code " + code.MaskedDisplay, null,
+            records.Add(Record("code:" + Hash(code.ProtectedReference!), "Activation code " + code.MaskedDisplay,
                 new Dictionary<string, string>(properties) { ["skycd.masked_code"] = code.MaskedDisplay, ["skycd.secret_reference"] = code.ProtectedReference! }));
         foreach (var document in finding.Documents.Where(d => d.ArtifactReference != null &&
             (d.Classification.Disposition == Disposition.Import || d.Classification.Disposition == Disposition.Review && review.Type is DocumentType.Invoice or DocumentType.Receipt or DocumentType.CreditNote or DocumentType.OrderConfirmation or DocumentType.ProForma)))
@@ -690,19 +571,28 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
                 try { await File.WriteAllBytesAsync(temporary, expectedBytes, token); File.Move(temporary, file, false); }
                 finally { if (File.Exists(temporary)) File.Delete(temporary); }
             }
-            records.Add(new("document:" + document.Hash, folders, document.Classification.Type + ".pdf", file, properties));
+            records.Add(Record("document:" + document.Hash, document.Classification.Type + ".pdf", properties, file));
         }
-        Guard(source.CatalogPath, token);
-        await WriteCatalogRecordsAsync(new(source.CatalogPath, source.Source.SourceId, source.ParentId,
-            source.Source.DestinationFolder, records), token);
+        var scope = GetLiveScope(source.CatalogPath, source.Source.SourceId, token);
+        foreach (var record in records)
+        {
+            await liveCatalogService.UpsertAsync(scope.Token, record, token);
+        }
+
+        CatalogRecord Record(string id, string name, IReadOnlyDictionary<string, string> metadata, string? file = null) =>
+            new(id, name, CatalogRecordKind.File)
+            {
+                Path = file is null ? string.Join('/', folders.Append(name)) : null,
+                SourceFilePath = file,
+                Properties = metadata.ToDictionary(property => property.Key, property => (object?)property.Value)
+            };
     }
-    public async Task<string?> RevealAsync(string reference, CancellationToken token = default)
+    public Task<string?> RevealAsync(string reference, CancellationToken token = default)
     {
-        await LoadAsync(token);
         lock (gate)
         {
             Guard(catalog ?? throw new PurchaseInboxException(), token);
-            return states.Values.Select(s => s.Values.GetValueOrDefault(reference)).FirstOrDefault(v => v != null);
+            return Task.FromResult(states.Values.Select(s => s.Values.GetValueOrDefault(reference)).FirstOrDefault(v => v != null));
         }
     }
     public static string SafeSegment(string value)

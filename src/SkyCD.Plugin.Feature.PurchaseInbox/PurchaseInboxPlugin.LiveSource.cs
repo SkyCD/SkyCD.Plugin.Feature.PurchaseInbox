@@ -14,10 +14,10 @@ public sealed partial class PurchaseInboxPlugin
 {
     private const string FolderType = "purchase-inbox.imap";
     private const string PhysicalRoot = "skycd.live_source_root";
-    private readonly ICatalogService? liveCatalogService;
+    private readonly ICatalogService liveCatalogService;
     private readonly Dictionary<string, (string FolderId, ICatalogMediaToken Token, string Destination)> liveScopes = [];
 
-    private string? OpenedCatalogPath => liveCatalogService?.OpenedCatalogPath ?? importer?.CatalogPath;
+    private string? OpenedCatalogPath => liveCatalogService.OpenedCatalogPath;
 
     public LiveSourceType Type => LiveSourceType.SourceFactory;
     public IReadOnlyCollection<string> SupportedFolderTypes { get; } = [FolderType];
@@ -47,7 +47,7 @@ public sealed partial class PurchaseInboxPlugin
         account.Validate();
         options.Validate();
         var id = Guid.NewGuid().ToString("N");
-        var source = new PurchaseSource(new(id, FolderType, account.Label, "", "Purchase Inbox", account.Label),
+        var source = new PurchaseSource(new(id, "", account.Label),
             catalogPath, parentId, new SavedAccount(account, id), options);
         var state = new SourceState(source, password, [], []);
         return new Dictionary<string, string?>
@@ -62,9 +62,14 @@ public sealed partial class PurchaseInboxPlugin
             folder.Properties.GetValueOrDefault(PhysicalRoot) is not string destination ||
             !Path.IsPathFullyQualified(destination) ||
             folder.Properties.GetValueOrDefault(StateProperty) is not string serialized ||
-            JsonSerializer.Deserialize<SourceState>(serialized) is not { Removed: false } state)
+            JsonSerializer.Deserialize<SourceState>(serialized) is not { } state)
         {
             return;
+        }
+
+        if (!Guid.TryParseExact(state.Source.Source.SourceId, "N", out _))
+        {
+            throw new PurchaseInboxException();
         }
 
         var source = state.Source with
@@ -99,7 +104,10 @@ public sealed partial class PurchaseInboxPlugin
                 SenderDomainSellers = CaseInsensitiveMap(state.SenderDomainSellers),
                 SharedSenderDomains = new(state.SharedSenderDomains, StringComparer.OrdinalIgnoreCase)
             });
-            sources.Add(source);
+            if (!state.Removed)
+            {
+                sources.Add(source);
+            }
         }
 
         try
@@ -133,44 +141,25 @@ public sealed partial class PurchaseInboxPlugin
 
             states.Remove(id);
             sources.RemoveAll(source => source.Source.SourceId == id);
+            if (liveScopes.Count == 0)
+            {
+                catalog = null;
+                drafts.Clear();
+            }
         }
 
         await SynchronizeAsync(cancellationToken);
         SourcesChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private Task WriteFolderStateAsync(string path, SourceFolderState state, CancellationToken token)
+    private Task WriteFolderStateAsync(SourceState state, CancellationToken token)
     {
-        if (liveCatalogService is null)
+        var source = state.Source;
+        var scope = GetLiveScope(source.CatalogPath, source.Source.SourceId, token);
+        return liveCatalogService.UpsertAsync(scope.Token, new CatalogRecord(scope.FolderId, source.Source.Label, CatalogRecordKind.Folder)
         {
-            return importer!.SaveFolderAsync(path, state, token);
-        }
-
-        var scope = GetLiveScope(path, state.SourceId, token);
-        return liveCatalogService.UpsertAsync(scope.Token, new CatalogRecord(scope.FolderId, state.Name, CatalogRecordKind.Folder)
-        {
-            Properties = state.Properties.ToDictionary(property => property.Key, property => (object?)property.Value)
+            Properties = new Dictionary<string, object?> { [StateProperty] = JsonSerializer.Serialize(state) }
         }, token);
-    }
-
-    private async Task WriteCatalogRecordsAsync(SourceRecordImport batch, CancellationToken token)
-    {
-        if (liveCatalogService is null)
-        {
-            await importer!.ImportAsync(batch, token);
-            return;
-        }
-
-        var scope = GetLiveScope(batch.CatalogPath, batch.SourceId, token);
-        foreach (var record in batch.Records)
-        {
-            await liveCatalogService.UpsertAsync(scope.Token, new CatalogRecord(record.Id, record.Name, CatalogRecordKind.File)
-            {
-                Path = record.FilePath is null ? string.Join('/', record.FolderSegments.Append(record.Name)) : null,
-                SourceFilePath = record.FilePath,
-                Properties = record.Properties.ToDictionary(property => property.Key, property => (object?)property.Value)
-            }, token);
-        }
     }
 
     private (string FolderId, ICatalogMediaToken Token, string Destination) GetLiveScope(string path, string id, CancellationToken token)

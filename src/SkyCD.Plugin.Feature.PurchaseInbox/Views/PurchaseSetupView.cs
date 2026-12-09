@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Automation;
 using Avalonia.Threading;
@@ -7,14 +6,14 @@ using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Exceptions;
 using SkyCD.Plugin.Feature.PurchaseInbox.Models;
 using SkyCD.SDK.Capabilities.Configuration;
-using SkyCD.SDK.Capabilities.Sources;
 
 namespace SkyCD.Plugin.Feature.PurchaseInbox.Views;
 
 public sealed class PurchaseSetupView : UserControl, IDisposable
 {
     private readonly PurchaseInboxPlugin plugin;
-    private readonly SourceSetupContext context;
+    private readonly string? catalogPath;
+    private readonly string? catalogParentId;
     private readonly CancellationTokenSource lifetime = new();
     private CancellationTokenSource? operation;
     private readonly TextBox label, host, port, username, password, sender, customDate;
@@ -24,13 +23,14 @@ public sealed class PurchaseSetupView : UserControl, IDisposable
     private readonly StackPanel samples = PurchaseControls.Panel();
     private readonly TextBlock status = PurchaseControls.Text("");
     private SavedAccount? selected;
-    private SavedAccount? acceptedAccount;
     private string? testedIdentity;
     private readonly List<CheckBox> folderBoxes = [];
 
-    public PurchaseSetupView(PurchaseInboxPlugin plugin, SourceSetupContext context)
+    internal PurchaseSetupView(PurchaseInboxPlugin plugin, string? catalogPath, string? catalogParentId)
     {
-        this.plugin = plugin; this.context = context;
+        this.plugin = plugin;
+        this.catalogPath = catalogPath;
+        this.catalogParentId = catalogParentId;
         var panel = PurchaseControls.Panel();
         panel.Children.Add(PurchaseControls.Text("Connect a purchase mailbox"));
         panel.Children.Add(PurchaseControls.Text("Use a provider app password with IMAP enabled. Accounts requiring OAuth need a separate OAuth integration; this plugin does not collect your web sign-in password. Certificate validation is always enabled."));
@@ -54,8 +54,7 @@ public sealed class PurchaseSetupView : UserControl, IDisposable
         };
         PurchaseControls.Action(panel, "Add account", () =>
         {
-            if (acceptedAccount != null) _ = plugin.RemoveSecretAsync(acceptedAccount.SecretReference, CancellationToken.None);
-            accounts.SelectedIndex = -1; selected = null; acceptedAccount = null;
+            accounts.SelectedIndex = -1; selected = null;
             label.Text = host.Text = username.Text = password.Text = ""; port.Text = "993"; tls.SelectedIndex = 0;
             testedIdentity = null; return Task.CompletedTask;
         });
@@ -87,7 +86,7 @@ public sealed class PurchaseSetupView : UserControl, IDisposable
     }
     private ImapAccount Account()
     {
-        var account = new ImapAccount(selected?.Account.Id ?? acceptedAccount?.Account.Id ?? Guid.NewGuid().ToString("N"),
+        var account = new ImapAccount(selected?.Account.Id ?? Guid.NewGuid().ToString("N"),
             label.Text?.Trim() ?? "", host.Text?.Trim() ?? "", int.Parse(port.Text ?? "", CultureInfo.InvariantCulture),
             (ImapTlsMode)tls.SelectedIndex, username.Text?.Trim() ?? "");
         account.Validate();
@@ -98,7 +97,7 @@ public sealed class PurchaseSetupView : UserControl, IDisposable
     private async Task<string> PasswordAsync(CancellationToken token)
     {
         if (!string.IsNullOrEmpty(password.Text)) return password.Text;
-        var saved = selected ?? acceptedAccount;
+        var saved = selected;
         if (saved == null || Identity(saved.Account) != Identity(Account())) throw new ArgumentException();
         return await plugin.CredentialAsync(saved, token);
     }
@@ -147,7 +146,7 @@ public sealed class PurchaseSetupView : UserControl, IDisposable
         try
         {
             var account = Account(); var options = GetOptions(DateTimeOffset.UtcNow);
-            var result = await plugin.PreviewAsync(context.CatalogPath ?? "preview", account, await PasswordAsync(token), options,
+            var result = await plugin.PreviewAsync(catalogPath ?? "preview", account, await PasswordAsync(token), options,
                 (finding, _) =>
                 {
                     // Do not echo arbitrary email text: labels and URLs can contain bearer values and codes.
@@ -172,21 +171,16 @@ public sealed class PurchaseSetupView : UserControl, IDisposable
     {
         try
         {
-            if (context.CatalogPath == null) throw new ArgumentException();
+            if (catalogPath == null) throw new ArgumentException();
             var account = Account(); var options = GetOptions(DateTimeOffset.UtcNow);
             if (testedIdentity != Identity(account))
                 return new() { Success = false, Error = "Test the connection before saving this account." };
-            if (acceptedAccount == null || acceptedAccount.Account != account || !string.IsNullOrEmpty(password.Text))
+            return new()
             {
-                var previous = acceptedAccount;
-                acceptedAccount = selected != null && string.IsNullOrEmpty(password.Text) && selected.Account == account
-                    ? selected : await plugin.ProtectAccountAsync(account, await PasswordAsync(token), token);
-                if (previous != null && previous != acceptedAccount) await plugin.RemoveSecretAsync(previous.SecretReference, CancellationToken.None);
-                password.Text = "";
-            }
-            var setup = new PurchaseSource(new("", "imap", account.Label, "", "Purchase Inbox", account.Label),
-                context.CatalogPath, context.CatalogParentId, acceptedAccount, options);
-            return new() { Success = true, Settings = new Dictionary<string, string?> { ["purchase.setup"] = JsonSerializer.Serialize(setup) } };
+                Success = true,
+                Settings = plugin.CreateLiveSettings(catalogPath, catalogParentId, account, options,
+                    await PasswordAsync(token), token)
+            };
         }
         catch (OperationCanceledException) { throw; }
         catch { return new() { Success = false, Error = "Check the account, selected folders, scan date and protected storage. Nothing was added." }; }
@@ -194,7 +188,6 @@ public sealed class PurchaseSetupView : UserControl, IDisposable
     public void Dispose()
     {
         lifetime.Cancel(); operation?.Cancel(); password.Text = "";
-        if (acceptedAccount != null) _ = plugin.RemoveSecretAsync(acceptedAccount.SecretReference, CancellationToken.None);
-        acceptedAccount = null; selected = null;
+        selected = null;
     }
 }

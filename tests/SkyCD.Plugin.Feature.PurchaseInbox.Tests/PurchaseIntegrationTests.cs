@@ -23,7 +23,7 @@ public sealed class PurchaseIntegrationTests
     {
         AppBuilder.Configure<Application>().UseHeadless(new AvaloniaHeadlessPlatformOptions()).SetupWithoutStarting();
         using var fixture = new Fixture();
-        using var view = new PurchaseSetupView(fixture.Plugin, new("synthetic.catalog", "parent"));
+        using var view = new PurchaseSetupView(fixture.Plugin, "synthetic.catalog", "parent");
         var options = view.GetOptions(DateTimeOffset.UtcNow);
         Assert.Null(options.From);
         Assert.Equal(new[] { "INBOX" }, options.Folders);
@@ -82,7 +82,7 @@ public sealed class PurchaseIntegrationTests
         Assert.DoesNotContain("synthetic-password", ordinary);
         Assert.DoesNotContain("bearer-secret", ordinary);
         await fixture.Plugin.RemoveSourceAsync(source.SourceId);
-        Assert.Empty(fixture.Plugin.GetSources());
+        Assert.Empty(fixture.Plugin.Snapshot().Select(source => source.Source));
         Assert.Single(fixture.Host.Imports);
         Assert.Single(fixture.Plugin.ReviewKeys());
         var retained = Assert.Single(fixture.Host.Folders["synthetic.catalog"].Values).Properties[PurchaseInboxPlugin.StateProperty];
@@ -90,7 +90,7 @@ public sealed class PurchaseIntegrationTests
         Assert.Contains("bearer-secret", await fixture.Plugin.RevealAsync(protectedLink));
         var fresh = new PurchaseInboxPlugin(fixture.Host);
         await fresh.ActivateAsync();
-        Assert.Empty(fresh.GetSources());
+        Assert.Empty(fresh.Snapshot().Select(source => source.Source));
         Assert.Empty(fresh.Accounts());
         Assert.Single(fresh.ReviewKeys());
         Assert.Contains("bearer-secret", await fresh.RevealAsync(protectedLink));
@@ -204,7 +204,7 @@ public sealed class PurchaseIntegrationTests
         var constructor = Assert.Single(typeof(PurchaseInboxPlugin).GetConstructors());
         Assert.Contains(PurchaseInboxPlugin.StateProperty, new PurchaseInboxPlugin(new Host()).SecretPropertiesNames);
         Assert.True(typeof(IHasSecretProperties).IsAssignableFrom(typeof(PurchaseInboxPlugin)));
-        Assert.Equal(new[] { typeof(ISourceRecordImporter) },
+        Assert.Equal(new[] { typeof(ICatalogService) },
             constructor.GetParameters().Select(parameter => parameter.ParameterType));
     }
 
@@ -214,7 +214,7 @@ public sealed class PurchaseIntegrationTests
         using var fixture = new Fixture();
         fixture.Host.CatalogPath = null;
         await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fixture.AddAsync());
-        Assert.Empty(fixture.Plugin.GetSources());
+        Assert.Empty(fixture.Plugin.Snapshot().Select(source => source.Source));
         Assert.Empty(fixture.Host.Imports);
     }
 
@@ -226,10 +226,10 @@ public sealed class PurchaseIntegrationTests
         fixture.Host.CatalogPath = "other.catalog";
         await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fixture.AddAsync());
         fixture.Plugin.OnCatalogLifecycle(CatalogLifecycle.Opened, "other.catalog");
-        Assert.Empty(fixture.Plugin.GetSources());
+        Assert.Empty(fixture.Plugin.Snapshot().Select(source => source.Source));
         fixture.Host.CatalogPath = "synthetic.catalog";
         fixture.Plugin.OnCatalogLifecycle(CatalogLifecycle.Opened, "synthetic.catalog");
-        Assert.Equal(source.SourceId, Assert.Single(fixture.Plugin.GetSources()).SourceId);
+        Assert.Equal(source.SourceId, Assert.Single(fixture.Plugin.Snapshot().Select(source => source.Source)).SourceId);
         await fixture.Plugin.DeactivateAsync();
     }
 

@@ -155,11 +155,6 @@
         "resolved": "13.0.3",
         "contentHash": "HrC5BXdl00IP9zeV+0Z848QWPAoCr9P3bDEZguI+gkLcBKAOxix/tLEAAHC+UvDNPv4a2d18lOReHMOagPa+zQ=="
       },
-      "PdfPig": {
-        "type": "Transitive",
-        "resolved": "0.1.16",
-        "contentHash": "qQcbsNMYVY+K5ELptax2S8thNMk0+rSQq3H/KdYj3LLcko8yTCz8y5KIvsKxIyAuTN0ZYNnfsZkM+0EvxTwHVA=="
-      },
       "SkyCD.SDK": {
         "type": "Transitive",
         "resolved": "3.0.0-alpha.35",
@@ -211,7 +206,6 @@
           "AngleSharp": "[1.11.1, )",
           "Avalonia": "[12.1.6, )",
           "MailKit": "[5.0.0, )",
-          "PdfPig": "[0.1.16, )",
           "SkyCD.SDK": "[3.0.0-alpha.35, 3.0.0-alpha.35]"
         }
       },
@@ -219,8 +213,7 @@
         "type": "Project",
         "dependencies": {
           "AngleSharp": "[1.11.1, )",
-          "MailKit": "[5.0.0, )",
-          "PdfPig": "[0.1.16, )"
+          "MailKit": "[5.0.0, )"
         }
       }
     }

@@ -34,7 +34,10 @@ public sealed class PurchaseManagementView : UserControl, IDisposable
         AutomationProperties.SetName(sources, "Saved purchase sources"); panel.Children.Add(sources);
         sources.SelectionChanged += (_, _) => ShowSource();
         panel.Children.Add(detail);
-        destination = PurchaseControls.Field(panel, "Physical destination (confirm after moving a catalog)");
+        destination = PurchaseControls.Field(panel, "Physical destination");
+        destination.IsReadOnly = true;
+        panel.Children.Add(PurchaseControls.Text(
+            "To change the path, use Change source destination on the catalog folder. Confirm this destination before resuming a moved catalog."));
         PurchaseControls.Action(panel, "Confirm destination", () => RunAsync(() =>
             plugin.ConfirmDestinationAsync(Selected().Source.SourceId, destination.Text ?? "", lifetime.Token)));
         folderNames = PurchaseControls.Field(panel, "Folders (one server folder name per line)"); folderNames.AcceptsReturn = true;

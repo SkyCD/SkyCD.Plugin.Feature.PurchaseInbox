@@ -1,5 +1,4 @@
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
-using SkyCD.SDK.Capabilities.Sources;
 
 namespace SkyCD.Plugin.Feature.PurchaseInbox.Models;
 
@@ -8,7 +7,9 @@ public sealed record SavedAccount(ImapAccount Account, string SecretReference)
     public override string ToString() => Account.Label;
 }
 
-public sealed record PurchaseSource(SourceConfiguration Source, string CatalogPath, string? ParentId,
+public sealed record PurchaseSourceConfiguration(string SourceId, string DestinationFolder, string Label);
+
+public sealed record PurchaseSource(PurchaseSourceConfiguration Source, string CatalogPath, string? ParentId,
     SavedAccount Account, ScanOptions Options)
 {
     public bool Paused { get; set; }

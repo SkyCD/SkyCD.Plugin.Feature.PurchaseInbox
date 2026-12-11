@@ -1,3 +1,4 @@
+using SkyCD.Plugin.Feature.PurchaseInbox.Core.Exceptions;
 using System.Text.Json;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Parsing;
 
@@ -47,8 +48,8 @@ public sealed class JsonCheckpointStore(string directory)
             {
                 await using var stream = File.OpenRead(path);
                 state = await JsonSerializer.DeserializeAsync<ScanCheckpoint>(stream, cancellationToken: cancellationToken)
-                    ?? throw new InvalidDataException("The scan checkpoint is empty.");
-                if (state.Version != 1) throw new InvalidDataException("The scan checkpoint version is unsupported.");
+                    ?? throw new EmptyCheckpointException();
+                if (state.Version != 1) throw new UnsupportedCheckpointVersionException(state.Version);
             }
             else state = new();
             return new(path, lease, state);

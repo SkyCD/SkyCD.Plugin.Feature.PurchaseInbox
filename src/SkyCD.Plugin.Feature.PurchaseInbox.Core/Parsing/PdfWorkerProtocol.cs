@@ -1,3 +1,4 @@
+using SkyCD.Plugin.Feature.PurchaseInbox.Core.Exceptions;
 using System.Buffers.Binary;
 using System.Text;
 
@@ -27,7 +28,7 @@ internal static class PdfWorkerProtocol
         await stream.ReadExactlyAsync(header, ct);
         var length = BinaryPrimitives.ReadInt32LittleEndian(header);
         // Validate the peer's length before allocating, including negative/overflow values.
-        if (length < 1 || length > maximum) throw new InvalidDataException();
+        if (length < 1 || length > maximum) throw new InvalidPdfWorkerFrameLengthException();
         var bytes = new byte[length];
         await stream.ReadExactlyAsync(bytes, ct);
         return bytes;

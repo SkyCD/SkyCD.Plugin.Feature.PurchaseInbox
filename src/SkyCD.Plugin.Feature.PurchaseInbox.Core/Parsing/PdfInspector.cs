@@ -1,3 +1,4 @@
+using SkyCD.Plugin.Feature.PurchaseInbox.Core.Exceptions;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -132,7 +133,7 @@ public sealed class PdfInspector : IPdfInspector
         var input = process.StandardInput.BaseStream;
         var output = process.StandardOutput.BaseStream;
         var hello = await PdfWorkerProtocol.ReadAsync(output, PdfWorkerProtocol.Hello.Length, ct);
-        if (!hello.AsSpan().SequenceEqual(PdfWorkerProtocol.Hello)) throw new InvalidDataException();
+        if (!hello.AsSpan().SequenceEqual(PdfWorkerProtocol.Hello)) throw new InvalidPdfWorkerHandshakeException();
         var limits = new byte[8];
         BinaryPrimitives.WriteInt32LittleEndian(limits, options.MaxPdfPages);
         BinaryPrimitives.WriteInt32LittleEndian(limits.AsSpan(4), options.MaxTextCharacters);
@@ -141,11 +142,11 @@ public sealed class PdfInspector : IPdfInspector
         process.StandardInput.Close();
         var result = await PdfWorkerProtocol.ReadAsync(output, checked(1 + options.MaxTextCharacters * 4), ct);
         var status = result[0];
-        if (status >= PdfWorkerProtocol.Reasons.Length || (status != 0 && result.Length != 1)) throw new InvalidDataException();
+        if (status >= PdfWorkerProtocol.Reasons.Length || (status != 0 && result.Length != 1)) throw new InvalidPdfWorkerStatusException();
         var text = PdfWorkerProtocol.Utf8.GetString(result.AsSpan(1));
-        if (text.Length > options.MaxTextCharacters || (status == 0 && string.IsNullOrWhiteSpace(text))) throw new InvalidDataException();
+        if (text.Length > options.MaxTextCharacters || (status == 0 && string.IsNullOrWhiteSpace(text))) throw new InvalidPdfWorkerTextException();
         // No additional output is permitted, and exit/EOF must arrive before the deadline.
-        if (await output.ReadAsync(new byte[1], ct) != 0) throw new InvalidDataException();
+        if (await output.ReadAsync(new byte[1], ct) != 0) throw new UnexpectedPdfWorkerOutputException();
         return new(status == 0, text, status == 0 ? null : PdfWorkerProtocol.Reasons[status]);
     }
 
@@ -155,7 +156,7 @@ public sealed class PdfInspector : IPdfInspector
         var total = 0;
         int count;
         while ((count = await stream.ReadAsync(buffer, ct)) != 0)
-            if ((total += count) > 4096) throw new InvalidDataException();
+            if ((total += count) > 4096) throw new PdfWorkerDiagnosticsLimitException();
         // Never log child diagnostics: they can contain document data or passwords.
     }
 

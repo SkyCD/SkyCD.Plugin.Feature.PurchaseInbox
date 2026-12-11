@@ -15,6 +15,7 @@ using SkyCD.SDK.Capabilities.Catalog;
 using SkyCD.SDK.Capabilities.Configuration;
 using SkyCD.SDK.Capabilities.Sources;
 using SkyCD.SDK.Services;
+using SkyCD.SDK.Localization;
 
 namespace SkyCD.Plugin.Feature.PurchaseInbox;
 
@@ -44,7 +45,10 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
     private bool active;
     private readonly string checkpointRoot;
     private readonly Func<IMailTransport>? transportFactory;
-    public PurchaseInboxPlugin(ICatalogService catalogService) : this(catalogService, null, null)
+    private readonly ITranslationProvider? translations;
+
+    public PurchaseInboxPlugin(ICatalogService catalogService, ITranslationProvider? translations = null)
+        : this(catalogService, null, null, translations)
     {
     }
 
@@ -52,13 +56,28 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SkyCD", "PurchaseInbox", "checkpoints");
 
     internal PurchaseInboxPlugin(ICatalogService catalogService, Func<IMailTransport>? transportFactory,
-        string? checkpointDirectory)
+        string? checkpointDirectory, ITranslationProvider? translations = null)
     {
         ArgumentNullException.ThrowIfNull(catalogService);
         liveCatalogService = catalogService;
         this.transportFactory = transportFactory;
+        this.translations = translations;
         checkpointRoot = checkpointDirectory ?? DefaultCheckpointRoot;
     }
+
+    internal string ErrorText(string key, string fallback)
+    {
+        var fullKey = "errors." + key;
+        return translations?.Get(fullKey) is { } localized && localized != fullKey ? localized : fallback;
+    }
+
+    internal string DescribeConnectionFailure(MailConnectionException exception) =>
+        ErrorText(exception.Failure switch
+        {
+            ConnectionFailure.Authentication => "authentication_failed",
+            ConnectionFailure.Certificate => "certificate_failed",
+            _ => "connectivity_failed"
+        }, exception.Message);
 
     public event EventHandler? SourcesChanged;
     public IReadOnlyList<PurchaseSource> Snapshot()
@@ -153,8 +172,8 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
                 {
                     source.Status = "Needs attention";
                     source.Error = exception is MailConnectionException connection
-                        ? connection.Message
-                        : "Scan failed. Check connection, app password, TLS, protected storage and destination access.";
+                        ? DescribeConnectionFailure(connection)
+                        : ErrorText("scan_failed", "Scan failed. Check connection, app password, TLS, protected storage and destination access.");
                     try { await SaveAsync(source, token); } catch { }
                 }
                 SourcesChanged?.Invoke(this, EventArgs.Empty);

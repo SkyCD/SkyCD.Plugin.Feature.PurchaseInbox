@@ -11,6 +11,7 @@
     <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);IncludePurchasePdfWorker</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Translations/*.yaml" />
     <InternalsVisibleTo Include="SkyCD.Plugin.Feature.PurchaseInbox.Tests" />
     <PackageReference Include="SkyCD.SDK" Version="[$(SkyCdSdkVersion)]" />
     <PackageReference Include="Avalonia" Version="12.1.6" />

@@ -191,8 +191,8 @@ public sealed class PurchaseManagementView : UserControl, IDisposable
     private async Task RunAsync(Func<Task> action)
     {
         try { await action(); }
-        catch (OperationCanceledException) { status.Text = "Operation cancelled."; }
-        catch { status.Text = "Operation failed. Check the selected source, date, connection, catalog and protected storage."; }
+        catch (OperationCanceledException) { status.Text = plugin.ErrorText("operation_cancelled", "Operation cancelled."); }
+        catch { status.Text = plugin.ErrorText("operation_failed", "Operation failed. Check the selected source, date, connection, catalog and protected storage."); }
     }
     public void Dispose()
     {

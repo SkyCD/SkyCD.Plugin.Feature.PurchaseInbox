@@ -83,7 +83,7 @@ public sealed partial class PurchaseInboxPlugin
             source.DestinationNeedsConfirmation = true;
             source.Paused = true;
             source.Status = "Needs attention";
-            source.Error = "Catalog moved. Confirm the physical destination before resuming.";
+            source.Error = ErrorText("catalog_moved", "Catalog moved. Confirm the physical destination before resuming.");
         }
 
         var aliases = CaseInsensitiveMap(state.SellerAliases);

@@ -26,10 +26,10 @@ public sealed class MailKitTransport : IMailTransport
                 cancellationToken);
             await client.AuthenticateAsync(account.Username, credential, cancellationToken);
         }
-        catch (MailKit.Security.AuthenticationException) { throw new MailConnectionException(ConnectionFailure.Authentication); }
-        catch (SslHandshakeException) { throw new MailConnectionException(ConnectionFailure.Certificate); }
-        catch (IOException) { throw new MailConnectionException(ConnectionFailure.Connectivity); }
-        catch (System.Net.Sockets.SocketException) { throw new MailConnectionException(ConnectionFailure.Connectivity); }
+        catch (MailKit.Security.AuthenticationException exception) { throw new MailConnectionException(ConnectionFailure.Authentication, exception); }
+        catch (SslHandshakeException exception) { throw new MailConnectionException(ConnectionFailure.Certificate, exception); }
+        catch (IOException exception) { throw new MailConnectionException(ConnectionFailure.Connectivity, exception); }
+        catch (System.Net.Sockets.SocketException exception) { throw new MailConnectionException(ConnectionFailure.Connectivity, exception); }
     }
 
     public async Task<IReadOnlyList<MailFolderInfo>> ListFoldersAsync(CancellationToken cancellationToken)

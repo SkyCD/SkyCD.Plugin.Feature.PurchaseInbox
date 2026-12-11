@@ -136,9 +136,9 @@ public sealed class PurchaseSetupView : UserControl, IDisposable
             testedIdentity = Identity(account);
             status.Text = "Connected read-only. Select folders, then preview.";
         }
-        catch (OperationCanceledException) { if (IsCurrent(token)) status.Text = "Connection test cancelled."; }
-        catch (MailConnectionException exception) { if (IsCurrent(token)) status.Text = exception.Message; }
-        catch { if (IsCurrent(token)) status.Text = "Connection failed. Verify app password, IMAP access, hostname, port and TLS mode. Certificate errors must be fixed, not bypassed."; }
+        catch (OperationCanceledException) { if (IsCurrent(token)) status.Text = plugin.ErrorText("connection_cancelled", "Connection test cancelled."); }
+        catch (MailConnectionException exception) { if (IsCurrent(token)) status.Text = plugin.DescribeConnectionFailure(exception); }
+        catch { if (IsCurrent(token)) status.Text = plugin.ErrorText("connection_failed", "Connection failed. Verify app password, IMAP access, hostname, port and TLS mode. Certificate errors must be fixed, not bypassed."); }
     }
     private async Task PreviewAsync()
     {
@@ -163,9 +163,9 @@ public sealed class PurchaseSetupView : UserControl, IDisposable
             status.Text = result.Cancelled ? $"Partial preview — cancelled after {result.Processed} messages." :
                 result.Completed ? $"Preview complete — {result.Processed} messages inspected." : $"Bounded partial preview — sampled {result.Processed} messages, not the full history.";
         }
-        catch (OperationCanceledException) { if (IsCurrent(token)) status.Text = "Partial preview — cancelled."; }
-        catch (MailConnectionException exception) { if (IsCurrent(token)) status.Text = exception.Message; }
-        catch { if (IsCurrent(token)) status.Text = "Preview failed. Check connection and scan options; no cursor or findings were saved."; }
+        catch (OperationCanceledException) { if (IsCurrent(token)) status.Text = plugin.ErrorText("preview_cancelled", "Partial preview — cancelled."); }
+        catch (MailConnectionException exception) { if (IsCurrent(token)) status.Text = plugin.DescribeConnectionFailure(exception); }
+        catch { if (IsCurrent(token)) status.Text = plugin.ErrorText("preview_failed", "Preview failed. Check connection and scan options; no cursor or findings were saved."); }
     }
     public async Task<PluginConfigurationResult> AcceptAsync(CancellationToken token)
     {
@@ -174,7 +174,7 @@ public sealed class PurchaseSetupView : UserControl, IDisposable
             if (catalogPath == null) throw new ArgumentException();
             var account = Account(); var options = GetOptions(DateTimeOffset.UtcNow);
             if (testedIdentity != Identity(account))
-                return new() { Success = false, Error = "Test the connection before saving this account." };
+                return new() { Success = false, Error = plugin.ErrorText("test_connection_first", "Test the connection before saving this account.") };
             return new()
             {
                 Success = true,
@@ -183,7 +183,7 @@ public sealed class PurchaseSetupView : UserControl, IDisposable
             };
         }
         catch (OperationCanceledException) { throw; }
-        catch { return new() { Success = false, Error = "Check the account, selected folders, scan date and protected storage. Nothing was added." }; }
+        catch { return new() { Success = false, Error = plugin.ErrorText("setup_failed", "Check the account, selected folders, scan date and protected storage. Nothing was added.") }; }
     }
     public void Dispose()
     {

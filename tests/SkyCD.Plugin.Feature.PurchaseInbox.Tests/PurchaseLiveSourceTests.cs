@@ -1,13 +1,49 @@
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
+using SkyCD.Plugin.Feature.PurchaseInbox.Core.Exceptions;
 using SkyCD.SDK.Capabilities.Catalog;
 using SkyCD.SDK.Capabilities.Sources;
 using SkyCD.SDK.Services;
+using SkyCD.SDK.Localization;
 using Xunit;
 
 namespace SkyCD.Plugin.Feature.PurchaseInbox.Tests;
 
 public sealed class PurchaseLiveSourceTests
 {
+    [Fact]
+    public void ConnectionFailureUsesSafeLocalizedTextAndPreservesTheUnderlyingException()
+    {
+        var registry = new RecordingRegistry();
+        _ = new PurchaseInboxTranslations(registry);
+        var catalog = Assert.IsType<EmbeddedTranslationCatalog>(registry.Catalog);
+        Assert.Contains("authentication_failed:", catalog.GetCatalog("en"));
+        Assert.Contains(LithuanianTranslations.Authentication, catalog.GetCatalog("lt"));
+
+        var plugin = new PurchaseInboxPlugin(new TestCatalog(), new LithuanianTranslations());
+        var diagnostic = new IOException("Private server diagnostic.");
+        var failure = new MailConnectionException(ConnectionFailure.Authentication, diagnostic);
+
+        Assert.Same(diagnostic, failure.InnerException);
+        Assert.Equal(LithuanianTranslations.Authentication, plugin.DescribeConnectionFailure(failure));
+        Assert.DoesNotContain(diagnostic.Message, plugin.DescribeConnectionFailure(failure));
+    }
+
+    private sealed class RecordingRegistry : ITranslationRegistry
+    {
+        public EmbeddedTranslationCatalog? Catalog { get; private set; }
+
+        public void RegisterCatalog(EmbeddedTranslationCatalog catalog) => Catalog = catalog;
+    }
+
+    private sealed class LithuanianTranslations : ITranslationProvider
+    {
+        internal const string Authentication = "Nepavyko prisijungti prie IMAP. Patikrinkite naudotojo vardą ir programos slaptažodį. Tik „OAuth“ palaikantys teikėjai reikalauja atskiros integracijos.";
+
+        public IReadOnlyDictionary<string, string> GetTranslations() => new Dictionary<string, string>();
+
+        public string Get(string key) => key == "errors.authentication_failed" ? Authentication : key;
+    }
+
     [Fact]
     public async Task PurchaseSettingsAreOnlyPersistedThroughTheRegisteredFolderToken()
     {

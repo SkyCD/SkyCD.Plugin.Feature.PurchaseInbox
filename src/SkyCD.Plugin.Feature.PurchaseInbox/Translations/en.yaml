@@ -1,0 +1,21 @@
+errors:
+  authentication_failed: "IMAP authentication failed. Check the username and app password. OAuth-only providers require a separate integration."
+  certificate_failed: "IMAP TLS validation failed. Check the hostname and certificate trust."
+  connectivity_failed: "IMAP connection failed. Check the hostname, port and network, then reconnect."
+  connection_cancelled: "Connection test cancelled."
+  connection_failed: "Connection failed. Check the app password, IMAP access, hostname, port and TLS mode. Resolve any certificate errors before connecting."
+  preview_cancelled: "Partial preview was cancelled."
+  preview_failed: "Preview failed. Check the connection and scan options. No cursor or findings were saved."
+  test_connection_first: "Test the connection before saving this account."
+  setup_failed: "Check the account, selected folders, scan date and protected storage. Nothing was added."
+  operation_cancelled: "Operation cancelled."
+  operation_failed: "Operation failed. Check the source, date, connection, catalog and protected storage."
+  catalog_moved: "The catalog moved. Confirm the physical destination before resuming."
+  scan_failed: "Scan failed. Check the connection, app password, TLS, protected storage and destination access."
+exceptions:
+  sky_cd:
+    plugin:
+      feature:
+        purchase_inbox:
+          exceptions:
+            purchase_inbox_exception: "Purchase Inbox could not complete this operation."

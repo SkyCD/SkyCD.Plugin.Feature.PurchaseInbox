@@ -1,0 +1,21 @@
+errors:
+  authentication_failed: "Nepavyko prisijungti prie IMAP. Patikrinkite naudotojo vardą ir programos slaptažodį. Tik „OAuth“ palaikantys teikėjai reikalauja atskiros integracijos."
+  certificate_failed: "Nepavyko patikrinti IMAP TLS ryšio. Patikrinkite serverio vardą ir ar jo liudijimu pasitikima."
+  connectivity_failed: "Nepavyko užmegzti IMAP ryšio. Patikrinkite serverio vardą, prievadą bei tinklo ryšį ir prisijunkite dar kartą."
+  connection_cancelled: "Ryšio tikrinimas atšauktas."
+  connection_failed: "Nepavyko prisijungti. Patikrinkite programos slaptažodį, IMAP prieigą, serverio vardą, prievadą ir TLS režimą. Prieš prisijungdami pašalinkite TLS liudijimo klaidas."
+  preview_cancelled: "Dalinė peržiūra atšaukta."
+  preview_failed: "Peržiūra nepavyko. Patikrinkite ryšį ir tikrinimo nuostatas. Tikrinimo vieta ir rezultatai neišsaugoti."
+  test_connection_first: "Prieš išsaugodami paskyrą patikrinkite ryšį."
+  setup_failed: "Patikrinkite paskyrą, pasirinktus aplankus, tikrinimo datą ir apsaugotą saugyklą. Duomenų nepridėta."
+  operation_cancelled: "Operacija atšaukta."
+  operation_failed: "Operacija nepavyko. Patikrinkite šaltinį, datą, ryšį, katalogą ir apsaugotą saugyklą."
+  catalog_moved: "Katalogas perkeltas. Prieš tęsdami patvirtinkite paskirties aplanką."
+  scan_failed: "Tikrinimas nepavyko. Patikrinkite ryšį, programos slaptažodį, TLS, apsaugotą saugyklą ir prieigą prie paskirties vietos."
+exceptions:
+  sky_cd:
+    plugin:
+      feature:
+        purchase_inbox:
+          exceptions:
+            purchase_inbox_exception: "„Purchase Inbox“ nepavyko atlikti operacijos."

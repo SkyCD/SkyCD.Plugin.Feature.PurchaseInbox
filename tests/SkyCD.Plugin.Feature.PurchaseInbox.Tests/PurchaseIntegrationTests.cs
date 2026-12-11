@@ -12,6 +12,7 @@ using SkyCD.SDK.Capabilities.Catalog;
 using SkyCD.SDK.Capabilities.Sources;
 using SkyCD.SDK.Capabilities;
 using SkyCD.SDK.Services;
+using SkyCD.SDK.Localization;
 using Xunit;
 
 namespace SkyCD.Plugin.Feature.PurchaseInbox.Tests;
@@ -205,7 +206,7 @@ public sealed class PurchaseIntegrationTests
         var constructor = Assert.Single(typeof(PurchaseInboxPlugin).GetConstructors());
         Assert.Contains(PurchaseInboxPlugin.StateProperty, new PurchaseInboxPlugin(new Host()).SecretPropertiesNames);
         Assert.True(typeof(IHasSecretProperties).IsAssignableFrom(typeof(PurchaseInboxPlugin)));
-        Assert.Equal(new[] { typeof(ICatalogService) },
+        Assert.Equal(new[] { typeof(ICatalogService), typeof(ITranslationProvider) },
             constructor.GetParameters().Select(parameter => parameter.ParameterType));
     }
 

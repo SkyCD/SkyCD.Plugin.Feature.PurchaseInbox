@@ -1,3 +1,4 @@
+using SkyCD.Plugin.Feature.PurchaseInbox.Core.Exceptions;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO.Compression;
@@ -55,7 +56,7 @@ public sealed class PdfWorkerTests
         var header = new byte[4];
         BinaryPrimitives.WriteInt32LittleEndian(header, length);
         using var stream = new MemoryStream(header);
-        await Assert.ThrowsAsync<InvalidDataException>(() => PdfWorkerProtocol.ReadAsync(stream, 8, default));
+        await Assert.ThrowsAsync<InvalidPdfWorkerFrameLengthException>(() => PdfWorkerProtocol.ReadAsync(stream, 8, default));
         Assert.Equal(4, stream.Position);
     }
 

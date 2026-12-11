@@ -12,5 +12,6 @@
   <ItemGroup>
     <PackageReference Include="PdfPig" Version="0.1.16" />
     <Compile Include="../SkyCD.Plugin.Feature.PurchaseInbox.Core/Parsing/PdfWorkerProtocol.cs" Link="PdfWorkerProtocol.cs" />
+    <Compile Include="../SkyCD.Plugin.Feature.PurchaseInbox.Core/Exceptions/InvalidPdfWorkerFrameLengthException.cs" Link="InvalidPdfWorkerFrameLengthException.cs" />
   </ItemGroup>
 </Project>

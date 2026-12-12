@@ -26,6 +26,7 @@ jobs:
     with:
       publish: ${{ github.event_name == 'push' && github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' && inputs.version != '' }}
       version: ${{ inputs.version || '' }}
+      skycd-ref: main
       package-id: SkyCD.Plugin.Feature.PurchaseInbox
       project: src/SkyCD.Plugin.Feature.PurchaseInbox/SkyCD.Plugin.Feature.PurchaseInbox.csproj
 

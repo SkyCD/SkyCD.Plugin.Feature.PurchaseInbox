@@ -6,6 +6,7 @@ using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Exceptions;
 using SkyCD.Plugin.Feature.PurchaseInbox.Models;
 using SkyCD.SDK.Capabilities.Configuration;
+using SkyCD.UI.Controls.Inputs;
 
 namespace SkyCD.Plugin.Feature.PurchaseInbox.Views;
 
@@ -16,7 +17,8 @@ public sealed class PurchaseSetupView : UserControl, IDisposable
     private readonly string? catalogParentId;
     private readonly CancellationTokenSource lifetime = new();
     private CancellationTokenSource? operation;
-    private readonly TextBox label, host, port, username, password, sender, customDate;
+    private readonly TextBox label, host, username, password, sender, customDate;
+    private readonly SkyNumericUpDown port;
     private readonly ComboBox accounts, tls, range;
     private readonly CheckBox codes;
     private readonly StackPanel folders = PurchaseControls.Panel();
@@ -39,7 +41,10 @@ public sealed class PurchaseSetupView : UserControl, IDisposable
         panel.Children.Add(PurchaseControls.Text("Saved accounts")); panel.Children.Add(accounts);
         label = PurchaseControls.Field(panel, "Account label");
         host = PurchaseControls.Field(panel, "IMAP hostname");
-        port = PurchaseControls.Field(panel, "Port", "993");
+        panel.Children.Add(PurchaseControls.Text("Port"));
+        port = new SkyNumericUpDown { Minimum = 1, Maximum = 65535, Value = 993 };
+        Avalonia.Automation.AutomationProperties.SetName(port, "Port");
+        panel.Children.Add(port);
         tls = new ComboBox { ItemsSource = new[] { "Implicit TLS", "STARTTLS" }, SelectedIndex = 0 };
         AutomationProperties.SetName(tls, "TLS mode"); panel.Children.Add(tls);
         username = PurchaseControls.Field(panel, "Username");
@@ -48,14 +53,14 @@ public sealed class PurchaseSetupView : UserControl, IDisposable
         {
             selected = accounts.SelectedItem as SavedAccount;
             if (selected == null) return;
-            label.Text = selected.Account.Label; host.Text = selected.Account.Host; port.Text = selected.Account.Port.ToString(CultureInfo.InvariantCulture);
+            label.Text = selected.Account.Label; host.Text = selected.Account.Host; port.Value = selected.Account.Port;
             tls.SelectedIndex = (int)selected.Account.Tls; username.Text = selected.Account.Username; password.Text = "";
             testedIdentity = null;
         };
         PurchaseControls.Action(panel, "Add account", () =>
         {
             accounts.SelectedIndex = -1; selected = null;
-            label.Text = host.Text = username.Text = password.Text = ""; port.Text = "993"; tls.SelectedIndex = 0;
+            label.Text = host.Text = username.Text = password.Text = ""; port.Value = 993; tls.SelectedIndex = 0;
             testedIdentity = null; return Task.CompletedTask;
         });
         PurchaseControls.Action(panel, "Test connection / reconnect", TestAsync);
@@ -87,7 +92,7 @@ public sealed class PurchaseSetupView : UserControl, IDisposable
     private ImapAccount Account()
     {
         var account = new ImapAccount(selected?.Account.Id ?? Guid.NewGuid().ToString("N"),
-            label.Text?.Trim() ?? "", host.Text?.Trim() ?? "", int.Parse(port.Text ?? "", CultureInfo.InvariantCulture),
+            label.Text?.Trim() ?? "", host.Text?.Trim() ?? "", port.Value is >= 1 and <= 65535 ? (int)port.Value.Value : 0,
             (ImapTlsMode)tls.SelectedIndex, username.Text?.Trim() ?? "");
         account.Validate();
         if (string.IsNullOrWhiteSpace(account.Label)) throw new ArgumentException();

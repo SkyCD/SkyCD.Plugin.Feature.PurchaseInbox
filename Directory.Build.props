@@ -1,0 +1,5 @@
+<Project>
+    <PropertyGroup>
+        <SkyCDHostRoot Condition="'$(SkyCDHostRoot)' == ''">$(MSBuildThisFileDirectory).host/SkyCD</SkyCDHostRoot>
+    </PropertyGroup>
+</Project>

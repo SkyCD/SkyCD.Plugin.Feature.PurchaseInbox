@@ -2,7 +2,9 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.VisualTree;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Models;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Sources;
@@ -13,6 +15,7 @@ using SkyCD.SDK.Capabilities.Sources;
 using SkyCD.SDK.Capabilities;
 using SkyCD.SDK.Services;
 using SkyCD.SDK.Localization;
+using SkyCD.UI.Styles;
 using Xunit;
 
 namespace SkyCD.Plugin.Feature.PurchaseInbox.Tests;
@@ -23,6 +26,7 @@ public sealed class PurchaseIntegrationTests
     public void SetupDefaultsToAllTimeAndDoesNotPersistAnything()
     {
         AppBuilder.Configure<Application>().UseHeadless(new AvaloniaHeadlessPlatformOptions()).SetupWithoutStarting();
+        Application.Current!.Styles.Add(new SkyCdTheme());
         using var fixture = new Fixture();
         using var view = new PurchaseSetupView(fixture.Plugin, "synthetic.catalog", "parent");
         var options = view.GetOptions(DateTimeOffset.UtcNow);
@@ -31,6 +35,24 @@ public sealed class PurchaseIntegrationTests
         Assert.False(options.CollectCodes);
         Assert.Empty(fixture.Host.Folders);
         Assert.Equal(0, fixture.Plugin.DraftCount);
+
+        var window = new Window { Content = view };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var inbox = Assert.Single(view.GetVisualDescendants().OfType<CheckBox>(),
+                box => Equals(box.Content, "Inbox"));
+            Assert.True(inbox.IsChecked);
+            inbox.IsChecked = false;
+            Assert.Throws<ArgumentOutOfRangeException>(() => view.GetOptions(DateTimeOffset.UtcNow));
+            inbox.IsChecked = true;
+            Assert.Equal(new[] { "INBOX" }, view.GetOptions(DateTimeOffset.UtcNow).Folders);
+        }
+        finally
+        {
+            window.Close();
+        }
 
         var begin = typeof(PurchaseSetupView).GetMethod("Begin", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var isCurrent = typeof(PurchaseSetupView).GetMethod("IsCurrent", BindingFlags.Instance | BindingFlags.NonPublic)!;

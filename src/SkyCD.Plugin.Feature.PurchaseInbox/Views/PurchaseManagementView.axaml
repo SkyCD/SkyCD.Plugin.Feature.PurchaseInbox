@@ -1,0 +1,90 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="SkyCD.Plugin.Feature.PurchaseInbox.Views.PurchaseManagementView">
+    <UserControl.Styles>
+        <Style Selector="Button.text-action">
+            <Setter Property="HorizontalAlignment" Value="Right" />
+        </Style>
+    </UserControl.Styles>
+    <ScrollViewer>
+        <StackPanel Spacing="{DynamicResource SkySpaceSm}">
+            <TextBlock Text="Purchase Inbox sources" TextWrapping="Wrap" />
+            <TextBlock Text="Actions apply immediately. Removing a source stops monitoring and clears its credentials, but keeps its catalog folder, purchase links, protected findings, imported records and invoice files." TextWrapping="Wrap" />
+            <ComboBox x:Name="Sources" AutomationProperties.Name="Saved purchase sources" />
+            <TextBlock x:Name="Detail" TextWrapping="Wrap" />
+            <TextBlock Text="Physical destination" TextWrapping="Wrap" />
+            <TextBox x:Name="Destination" AutomationProperties.Name="Physical destination" IsReadOnly="True" />
+            <TextBlock Text="To change the path, use Change source destination on the catalog folder. Confirm this destination before resuming a moved catalog." TextWrapping="Wrap" />
+            <Button Classes="text-action" x:Name="ConfirmDestination" Content="Confirm destination" AutomationProperties.Name="Confirm destination" />
+            <TextBlock Text="Folders (one server folder name per line)" TextWrapping="Wrap" />
+            <TextBox x:Name="FolderNames" AutomationProperties.Name="Folders (one server folder name per line)" AcceptsReturn="True" />
+            <TextBlock Text="Optional sender filter (may hide legitimate receipts)" TextWrapping="Wrap" />
+            <TextBox x:Name="Filter" AutomationProperties.Name="Optional sender filter (may hide legitimate receipts)" />
+            <TextBlock Text="Rescan start date yyyy-MM-dd (blank = All time)" TextWrapping="Wrap" />
+            <TextBox x:Name="From" AutomationProperties.Name="Rescan start date yyyy-MM-dd (blank = All time)" />
+            <TextBlock Text="Replacement app password (leave blank to retain)" TextWrapping="Wrap" />
+            <TextBox x:Name="Password" AutomationProperties.Name="Replacement app password (leave blank to retain)" PasswordChar="●" />
+            <Button Classes="text-action" x:Name="SaveSource" Content="Save source edits / reconnect" AutomationProperties.Name="Save source edits / reconnect" />
+            <Button Classes="text-action" x:Name="PauseSource" Content="Pause" AutomationProperties.Name="Pause" />
+            <Button Classes="text-action" x:Name="ResumeSource" Content="Resume" AutomationProperties.Name="Resume" />
+            <Button Classes="text-action" x:Name="ScanNow" Content="Scan now" AutomationProperties.Name="Scan now" />
+            <Button Classes="text-action" x:Name="Rescan" Content="Rescan date range" AutomationProperties.Name="Rescan date range" />
+            <CheckBox x:Name="ConfirmRemove" Content="I confirm removal of the selected source (keep all imported files and records)" />
+            <Button Classes="text-action" x:Name="RemoveSource" Content="Remove source" AutomationProperties.Name="Remove source" />
+            <TextBlock Text="Merge seller names" TextWrapping="Wrap" />
+            <TextBlock Text="Applies only to the selected source. Use original seller names, not folder names. Updates approved purchases and future inferred sellers; explicit seller corrections, dismissed items and items awaiting review stay unchanged. If an import fails, retry the same merge." TextWrapping="Wrap" />
+            <TextBlock Text="Original seller name (selected source)" TextWrapping="Wrap" />
+            <TextBox x:Name="SellerFrom" AutomationProperties.Name="Original seller name (selected source)" />
+            <TextBlock Text="Canonical seller name (selected source)" TextWrapping="Wrap" />
+            <TextBox x:Name="SellerTo" AutomationProperties.Name="Canonical seller name (selected source)" />
+            <Button Classes="text-action" x:Name="MergeSellers" Content="Merge sellers in selected source" AutomationProperties.Name="Merge sellers in selected source" />
+            <TextBlock Text="Sender domain rules — selected source only" TextWrapping="Wrap" />
+            <TextBlock Text="Only the actual From mailbox domain is used, never links or publisher names. Explicit invoice/message sellers and individual corrections win. Unconfirmed domains stay Unknown seller. Confirm a mapping only when this domain represents one seller. Blank seller explicitly uses the normalized domain as its label." TextWrapping="Wrap" />
+            <TextBlock x:Name="DomainRules" TextWrapping="Wrap" />
+            <TextBlock Text="From mailbox domain (selected source)" TextWrapping="Wrap" />
+            <TextBox x:Name="SenderDomain" AutomationProperties.Name="From mailbox domain (selected source)" />
+            <TextBlock Text="Confirmed seller (blank = domain label)" TextWrapping="Wrap" />
+            <TextBox x:Name="DomainSeller" AutomationProperties.Name="Confirmed seller (blank = domain label)" />
+            <Button Classes="text-action" x:Name="ConfirmDomain" Content="Confirm domain seller" AutomationProperties.Name="Confirm domain seller" />
+            <TextBlock Text="Mark shared to remove its mapping and block blanket grouping, including domain-label fallback. Individual seller corrections still apply. Clear the rule before confirming a previously excluded domain. Changes are saved before approved affected purchases are updated; retry the same action after an import failure." TextWrapping="Wrap" />
+            <Button Classes="text-action" x:Name="ExcludeDomain" Content="Mark domain shared / exclude" AutomationProperties.Name="Mark domain shared / exclude" />
+            <Button Classes="text-action" x:Name="ClearDomain" Content="Clear domain rule (return to unknown)" AutomationProperties.Name="Clear domain rule (return to unknown)" />
+            <TextBlock Text="Review purchases" TextWrapping="Wrap" />
+            <ComboBox x:Name="Reviews" AutomationProperties.Name="Purchase review queue" />
+            <TextBlock Text="Correct seller" TextWrapping="Wrap" />
+            <TextBox x:Name="Seller" AutomationProperties.Name="Correct seller" />
+            <TextBlock Text="Correct product" TextWrapping="Wrap" />
+            <TextBox x:Name="Product" AutomationProperties.Name="Correct product" />
+            <TextBlock Text="Link to existing stable purchase/order ID (blank keeps original)" TextWrapping="Wrap" />
+            <TextBox x:Name="Order" AutomationProperties.Name="Link to existing stable purchase/order ID (blank keeps original)" />
+            <ComboBox x:Name="DocumentType" AutomationProperties.Name="Reclassify document type" />
+            <Button Classes="text-action" x:Name="Approve" Content="Approve / save corrections" AutomationProperties.Name="Approve / save corrections" />
+            <Button Classes="text-action" x:Name="Dismiss" Content="Dismiss" AutomationProperties.Name="Dismiss" />
+            <Button Classes="text-action" x:Name="ReturnToReview" Content="Return to review" AutomationProperties.Name="Return to review" />
+            <ItemsControl x:Name="ProtectedActions">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Spacing="{DynamicResource SkySpaceSm}" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Spacing="{DynamicResource SkySpaceSm}">
+                            <TextBlock Text="{ReflectionBinding Display}" TextWrapping="Wrap" />
+                            <Button Classes="text-action" Content="Reveal activation code"
+                                    IsVisible="{ReflectionBinding HasCode}" Click="RevealCode" />
+                            <Button Classes="text-action" Content="Copy activation code"
+                                    IsVisible="{ReflectionBinding HasCode}" Click="CopyCode" />
+                            <Button Classes="text-action" Content="Hide activation code"
+                                    IsVisible="{ReflectionBinding HasCode}" Click="HideCode" />
+                            <Button Classes="text-action" Content="Open purchase link in browser"
+                                    IsVisible="{ReflectionBinding HasLink}" Click="OpenLink" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Button Classes="text-action" x:Name="RefreshButton" Content="Refresh" AutomationProperties.Name="Refresh" />
+            <TextBlock x:Name="Status" TextWrapping="Wrap" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

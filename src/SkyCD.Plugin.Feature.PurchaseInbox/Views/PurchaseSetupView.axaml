@@ -1,0 +1,69 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:inputs="clr-namespace:SkyCD.UI.Controls.Inputs;assembly=SkyCD.UI"
+             x:Class="SkyCD.Plugin.Feature.PurchaseInbox.Views.PurchaseSetupView">
+    <UserControl.Styles>
+        <Style Selector="Button.text-action">
+            <Setter Property="HorizontalAlignment" Value="Right" />
+        </Style>
+    </UserControl.Styles>
+    <ScrollViewer>
+        <StackPanel Spacing="{DynamicResource SkySpaceSm}">
+            <TextBlock Text="Connect a purchase mailbox" TextWrapping="Wrap" />
+            <TextBlock Text="Use a provider app password with IMAP enabled. Accounts requiring OAuth need a separate OAuth integration; this plugin does not collect your web sign-in password. Certificate validation is always enabled." TextWrapping="Wrap" />
+            <TextBlock Text="Saved accounts" TextWrapping="Wrap" />
+            <ComboBox x:Name="Accounts" AutomationProperties.Name="Saved accounts" />
+            <TextBlock Text="Account label" TextWrapping="Wrap" />
+            <TextBox x:Name="Label" AutomationProperties.Name="Account label" />
+            <TextBlock Text="IMAP hostname" TextWrapping="Wrap" />
+            <TextBox x:Name="Host" AutomationProperties.Name="IMAP hostname" />
+            <TextBlock Text="Port" TextWrapping="Wrap" />
+            <inputs:SkyNumericUpDown x:Name="Port" Minimum="1" Maximum="65535" Value="993" AutomationProperties.Name="Port" />
+            <ComboBox x:Name="Tls" AutomationProperties.Name="TLS mode" />
+            <TextBlock Text="Username" TextWrapping="Wrap" />
+            <TextBox x:Name="Username" AutomationProperties.Name="Username" />
+            <TextBlock Text="App password (protected)" TextWrapping="Wrap" />
+            <TextBox x:Name="Password" AutomationProperties.Name="App password (protected)" PasswordChar="●" />
+            <Button Classes="text-action" x:Name="AddAccount" Content="Add account" AutomationProperties.Name="Add account" />
+            <Button Classes="text-action" x:Name="TestConnection" Content="Test connection / reconnect" AutomationProperties.Name="Test connection / reconnect" />
+            <TextBlock Text="Selected folders (includes read and unread mail; Trash and Spam are not selected automatically)" TextWrapping="Wrap" />
+            <ItemsControl x:Name="Folders">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Spacing="{DynamicResource SkySpaceSm}" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <CheckBox Content="{ReflectionBinding Label}" IsChecked="{ReflectionBinding IsSelected, Mode=TwoWay}" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="Optional exact sender address or domain" TextWrapping="Wrap" />
+            <TextBox x:Name="Sender" AutomationProperties.Name="Optional exact sender address or domain" />
+            <TextBlock Text="A sender filter can hide legitimate receipts, including fulfillment from another domain. Leave blank for the full selected mailbox." TextWrapping="Wrap" />
+            <TextBlock Text="Initial scan range" TextWrapping="Wrap" />
+            <ComboBox x:Name="Range" AutomationProperties.Name="Initial scan range" />
+            <TextBlock Text="Custom start date (yyyy-MM-dd)" TextWrapping="Wrap" />
+            <TextBox x:Name="CustomDate" AutomationProperties.Name="Custom start date (yyyy-MM-dd)" IsEnabled="False" />
+            <TextBlock Text="Invoice PDFs and purchase links are collected by default. No links are followed and no executables are downloaded." TextWrapping="Wrap" />
+            <CheckBox x:Name="Codes" Content="Store activation codes in protected storage" />
+            <TextBlock Text="Choose the physical destination and optional source label below in Add To List. Seller path: Purchase Inbox / Seller / Product or Order. Credentials and protected findings travel inside the catalog. After moving it, confirm the physical destination before resuming. If protected storage is unavailable, saving/scanning fails closed." TextWrapping="Wrap" />
+            <Button Classes="text-action" x:Name="PreviewRange" Content="Preview selected range" AutomationProperties.Name="Preview selected range" />
+            <Button Classes="text-action" x:Name="CancelOperation" Content="Cancel preview / connection" AutomationProperties.Name="Cancel preview / connection" />
+            <TextBlock x:Name="Status" TextWrapping="Wrap" />
+            <ItemsControl x:Name="Samples">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Spacing="{DynamicResource SkySpaceSm}" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{ReflectionBinding}" TextWrapping="Wrap" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

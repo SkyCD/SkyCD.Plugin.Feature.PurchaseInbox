@@ -1,6 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:inputs="clr-namespace:SkyCD.UI.Controls.Inputs;assembly=SkyCD.UI"
+             xmlns:inputs="clr-namespace:SkyCD.UI.Controls.Inputs;assembly=SkyCD.UI.Components"
              x:Class="SkyCD.Plugin.Feature.PurchaseInbox.Views.PurchaseSetupView">
     <UserControl.Styles>
         <Style Selector="Button.text-action">

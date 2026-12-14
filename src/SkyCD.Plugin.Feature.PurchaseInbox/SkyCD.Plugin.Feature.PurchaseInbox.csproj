@@ -4,7 +4,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <SkyCdSdkVersion Condition="'$(SkyCdSdkVersion)' == ''">3.0.0-alpha.69</SkyCdSdkVersion>
-    <Version>0.1.0-alpha.2</Version>
+    <Version>0.1.0-alpha.3</Version>
     <PackageLicenseExpression>0BSD</PackageLicenseExpression>
     <Description>Read-only IMAP purchase inbox with portable protected catalog state.</Description>
     <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);IncludePurchaseCore</TargetsForTfmSpecificBuildOutput>

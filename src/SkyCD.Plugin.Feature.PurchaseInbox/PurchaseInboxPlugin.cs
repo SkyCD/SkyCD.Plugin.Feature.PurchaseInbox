@@ -45,9 +45,9 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
     private bool active;
     private readonly string checkpointRoot;
     private readonly Func<IMailTransport>? transportFactory;
-    private readonly ITranslationProvider? translations;
+    private readonly ITranslationService? translations;
 
-    public PurchaseInboxPlugin(ICatalogService catalogService, ITranslationProvider? translations = null)
+    public PurchaseInboxPlugin(ICatalogService catalogService, ITranslationService? translations = null)
         : this(catalogService, null, null, translations)
     {
     }
@@ -56,7 +56,7 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SkyCD", "PurchaseInbox", "checkpoints");
 
     internal PurchaseInboxPlugin(ICatalogService catalogService, Func<IMailTransport>? transportFactory,
-        string? checkpointDirectory, ITranslationProvider? translations = null)
+        string? checkpointDirectory, ITranslationService? translations = null)
     {
         ArgumentNullException.ThrowIfNull(catalogService);
         liveCatalogService = catalogService;

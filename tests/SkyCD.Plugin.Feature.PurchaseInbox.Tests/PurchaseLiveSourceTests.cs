@@ -28,20 +28,36 @@ public sealed class PurchaseLiveSourceTests
         Assert.DoesNotContain(diagnostic.Message, plugin.DescribeConnectionFailure(failure));
     }
 
-    private sealed class RecordingRegistry : ITranslationRegistry
+    private sealed class RecordingRegistry : ITranslationService
     {
         public EmbeddedTranslationCatalog? Catalog { get; private set; }
 
         public void RegisterCatalog(EmbeddedTranslationCatalog catalog) => Catalog = catalog;
+
+        public System.Collections.Generic.IReadOnlyList<SkyCD.SDK.Capabilities.AutoTranslation.ConfiguredAutomaticTranslator>
+            ConfiguredAutomaticTranslators => [];
+
+        public System.Threading.Tasks.Task<string> DoAutomaticTranslatationAsync(string serviceId, string text,
+            string? langFrom, string langTo, System.Threading.CancellationToken cancellationToken = default)
+            => throw new System.NotSupportedException();
     }
 
-    private sealed class LithuanianTranslations : ITranslationProvider
+    private sealed class LithuanianTranslations : ITranslationService
     {
         internal const string Authentication = "Nepavyko prisijungti prie IMAP. Patikrinkite naudotojo vardą ir programos slaptažodį. Tik „OAuth“ palaikantys teikėjai reikalauja atskiros integracijos.";
 
         public IReadOnlyDictionary<string, string> GetTranslations() => new Dictionary<string, string>();
 
         public string Get(string key) => key == "errors.authentication_failed" ? Authentication : key;
+
+        public void RegisterCatalog(SkyCD.SDK.Localization.EmbeddedTranslationCatalog catalog) { }
+
+        public System.Collections.Generic.IReadOnlyList<SkyCD.SDK.Capabilities.AutoTranslation.ConfiguredAutomaticTranslator>
+            ConfiguredAutomaticTranslators => [];
+
+        public System.Threading.Tasks.Task<string> DoAutomaticTranslatationAsync(string serviceId, string text,
+            string? langFrom, string langTo, System.Threading.CancellationToken cancellationToken = default)
+            => throw new System.NotSupportedException();
     }
 
     [Fact]
@@ -97,6 +113,8 @@ public sealed class PurchaseLiveSourceTests
     {
         public string OpenedCatalogPath => "purchase-test.catalog";
         public List<(ICatalogMediaToken Token, CatalogRecord Record)> Writes { get; } = [];
+
+        public System.Linq.IQueryable<CatalogRecord> QueryDocuments() => throw new System.NotSupportedException();
 
         public IAsyncEnumerable<CatalogRecord> ReadDocumentsAsync(CancellationToken cancellationToken) =>
             throw new NotSupportedException();

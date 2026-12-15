@@ -228,7 +228,7 @@ public sealed class PurchaseIntegrationTests
         var constructor = Assert.Single(typeof(PurchaseInboxPlugin).GetConstructors());
         Assert.Contains(PurchaseInboxPlugin.StateProperty, new PurchaseInboxPlugin(new Host()).SecretPropertiesNames);
         Assert.True(typeof(IHasSecretProperties).IsAssignableFrom(typeof(PurchaseInboxPlugin)));
-        Assert.Equal(new[] { typeof(ICatalogService), typeof(ITranslationProvider) },
+        Assert.Equal(new[] { typeof(ICatalogService), typeof(ITranslationService) },
             constructor.GetParameters().Select(parameter => parameter.ParameterType));
     }
 
@@ -873,6 +873,8 @@ public sealed class PurchaseIntegrationTests
             batch.Records.Add(new ImportedRecord(record.Id, segments[..^1], record.Name, record.SourceFilePath, record.Properties));
             return Task.CompletedTask;
         }
+
+        public System.Linq.IQueryable<CatalogRecord> QueryDocuments() => throw new System.NotSupportedException();
 
         public IAsyncEnumerable<CatalogRecord> ReadDocumentsAsync(CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();

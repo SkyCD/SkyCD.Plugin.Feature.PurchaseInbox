@@ -3,15 +3,15 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <SkyCdSdkVersion Condition="'$(SkyCdSdkVersion)' == ''">3.0.0-alpha.69</SkyCdSdkVersion>
-    <Version>0.1.0-alpha.3</Version>
+    <SkyCdSdkVersion Condition="'$(SkyCdSdkVersion)' == ''">3.0.0-alpha.79</SkyCdSdkVersion>
+    <Version>0.1.0-alpha.4</Version>
     <PackageLicenseExpression>0BSD</PackageLicenseExpression>
     <Description>Read-only IMAP purchase inbox with portable protected catalog state.</Description>
     <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);IncludePurchaseCore</TargetsForTfmSpecificBuildOutput>
     <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);IncludePurchasePdfWorker</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="SkyCD.UI.Components" Version="[0.1.0-alpha.7]" PrivateAssets="all" />
+    <PackageReference Include="SkyCD.UI.Components" Version="[0.1.0-alpha.13]" PrivateAssets="all" />
     <EmbeddedResource Include="Translations/*.yaml" />
     <InternalsVisibleTo Include="SkyCD.Plugin.Feature.PurchaseInbox.Tests" />
     <PackageReference Include="SkyCD.SDK" Version="[$(SkyCdSdkVersion)]" />

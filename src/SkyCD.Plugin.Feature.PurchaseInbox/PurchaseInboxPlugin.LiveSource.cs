@@ -137,12 +137,18 @@ public sealed partial class PurchaseInboxPlugin
 
             var worker = new PurchaseScanTask(ct => RunScanAsync(id, ct));
             workers.Add(id, worker);
+            if (active)
+            {
+                worker.RequestScan(lifetime.Token);
+            }
+
             return [worker];
         }
     }
 
     public async Task UnregisterAsync(ICatalogMediaToken token, CancellationToken cancellationToken)
     {
+        PurchaseScanTask? worker;
         lock (gate)
         {
             var id = liveScopes.FirstOrDefault(scope => ReferenceEquals(scope.Value.Token, token)).Key;
@@ -152,7 +158,7 @@ public sealed partial class PurchaseInboxPlugin
             }
 
             liveScopes.Remove(id);
-            workers.Remove(id);
+            workers.Remove(id, out worker);
             states.Remove(id);
             sources.RemoveAll(source => source.Source.SourceId == id);
             if (liveScopes.Count == 0)
@@ -163,6 +169,11 @@ public sealed partial class PurchaseInboxPlugin
         }
 
         await SynchronizeAsync(cancellationToken);
+        if (worker is not null)
+        {
+            await worker.WaitForIdleAsync();
+        }
+
         SourcesChanged?.Invoke(this, EventArgs.Empty);
     }
 

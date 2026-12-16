@@ -4,39 +4,49 @@ namespace SkyCD.Plugin.Feature.PurchaseInbox.Import;
 
 internal sealed class PurchaseScanTask(Func<CancellationToken, Task> scan) : IBackgroundTask
 {
-    private const int ScanIntervalSeconds = 5 * 60;
-    private readonly SemaphoreSlim wake = new(0, 1);
+    private readonly TaskCompletionSource activated = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly SemaphoreSlim running = new(1, 1);
-    private bool initialRun = true;
+    private Task? requestedScan;
 
-    public int RescheduleInterval => 1;
+    public int RescheduleInterval => 5 * 60;
 
-    public void RequestScan()
+    public void RequestScan(CancellationToken cancellationToken)
     {
-        if (wake.CurrentCount == 0)
+        if (!activated.TrySetResult() && requestedScan is not { IsCompleted: false })
         {
-            wake.Release();
+            requestedScan = Task.Run(() => ScanAsync(cancellationToken));
         }
     }
 
     public async Task WaitForIdleAsync()
     {
+        if (requestedScan is { } pending)
+        {
+            try
+            {
+                await pending;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            finally
+            {
+                requestedScan = null;
+            }
+        }
+
         await running.WaitAsync();
         running.Release();
     }
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        if (initialRun)
-        {
-            initialRun = false;
-            wake.Wait(0, cancellationToken);
-        }
-        else
-        {
-            await wake.WaitAsync(TimeSpan.FromSeconds(ScanIntervalSeconds - RescheduleInterval), cancellationToken);
-        }
+        await activated.Task.WaitAsync(cancellationToken);
+        await ScanAsync(cancellationToken);
+    }
 
+    private async Task ScanAsync(CancellationToken cancellationToken)
+    {
         await running.WaitAsync(cancellationToken);
         try
         {

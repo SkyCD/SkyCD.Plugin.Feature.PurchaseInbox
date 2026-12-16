@@ -283,22 +283,20 @@
       },
       "SkyCD.SDK": {
         "type": "Transitive",
-        "resolved": "3.0.0-alpha.79",
-        "contentHash": "kyRt2UjJfw4B5/Vh3jeRknpHN6i4WXA121QLVB+rbsOd11++vIwZCwtOQ5erDQ0wiDYLeaEcq1UWAXj4KeVLTw=="
+        "resolved": "3.0.0-alpha.86",
+        "contentHash": "+d2NHH7mdmrADBkqE23E+aJFiHDx+60/uy0F6sqZgy/kjKHkSDxrBtx8xhlUp5cin6JMYHRgjLS1arI/iIGidg=="
       },
       "SkyCD.UI.Components": {
         "type": "Transitive",
-        "resolved": "0.1.0-alpha.14",
-        "contentHash": "Hb3jrz7UodWQSzBJ+i7bisfU2ucniHmrYPQQvFib6KZuzfx+Qm//acc1IIcmbr2sNmr2e2m3gHlg2Zg5Z+FuqA==",
+        "resolved": "0.1.0-alpha.16",
+        "contentHash": "83H3BV0aU/FrV/xMswHHQMP6l1U6z029fTK8r26EyROAsnVCV+gW/5JycSXFjOph4kusTUjd14KVNSohYKyHhg==",
         "dependencies": {
           "Avalonia": "12.1.6",
           "Avalonia.Skia": "12.1.6",
           "IconPacks.Avalonia.Core": "2.0.0",
           "IconPacks.Avalonia.Lucide": "2.0.0",
           "SkyCD.Lookup.Twemoji": "0.1.0",
-          "SkyCD.SDK": "[3.0.0-alpha.79]",
           "SkyCD.UI.Imaging": "0.1.2",
-          "SkyCD.UI.Localization": "[0.1.0-alpha.5]",
           "SkyCD.UI.Sounds": "[0.1.0]"
         }
       },
@@ -457,7 +455,7 @@
           "AngleSharp": "[1.11.1, )",
           "Avalonia": "[12.1.6, )",
           "MailKit": "[5.0.0, )",
-          "SkyCD.SDK": "[3.0.0-alpha.79, 3.0.0-alpha.79]"
+          "SkyCD.SDK": "[3.0.0-alpha.86, 3.0.0-alpha.86]"
         }
       },
       "skycd.plugin.feature.purchaseinbox.core": {
@@ -472,8 +470,9 @@
         "dependencies": {
           "Avalonia.Themes.Simple": "[12.1.6, )",
           "SkyCD.Resource.Icons.Lobe": "[6.21.0, )",
-          "SkyCD.UI.Components": "[0.1.0-alpha.14, 0.1.0-alpha.14]",
-          "SkyCD.UI.Imaging": "[0.1.2, )"
+          "SkyCD.UI.Components": "[0.1.0-alpha.16, 0.1.0-alpha.16]",
+          "SkyCD.UI.Imaging": "[0.1.2, )",
+          "SkyCD.UI.Localization": "[0.1.0-alpha.5, 0.1.0-alpha.5]"
         }
       }
     }

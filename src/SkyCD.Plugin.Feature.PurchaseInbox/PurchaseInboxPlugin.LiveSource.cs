@@ -134,11 +134,6 @@ public sealed partial class PurchaseInboxPlugin
             }
 
             liveScopes.Remove(id);
-            if (workers.TryGetValue(id, out var worker))
-            {
-                worker.Cancel.Cancel();
-            }
-
             states.Remove(id);
             sources.RemoveAll(source => source.Source.SourceId == id);
             if (liveScopes.Count == 0)

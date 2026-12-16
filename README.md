@@ -105,5 +105,3 @@ The plugin adds one page under **Options → Plugins**:
   restore requires access to the SkyCD GitHub Packages feed.
 - Build and test: `dotnet build SkyCD.Plugin.Feature.PurchaseInbox.slnx -c Release` and
   `dotnet test SkyCD.Plugin.Feature.PurchaseInbox.slnx -c Release --no-build`.
-
-The plugin is licensed under the 0-Clause BSD License (0BSD). See [LICENSE](LICENSE).

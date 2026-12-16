@@ -45,7 +45,7 @@ directly, so published versions appear in the marketplace without manual steps.
 4. Tick the folders to watch (**Inbox** is preselected; Trash and Spam are never selected for
    you), keep **Initial scan range** on **All time** or pick **Last 30 days**, **Last year** or
    **Custom start date**, and click **Preview selected range** to sample a few messages first.
-5. Optionally narrow the search with **Optional exact sender address or domain** — it is an exact
+5. Optionally narrow the search with **Optional exact sender address or domain**: it is an exact
    match, so a sender filter can hide legitimate receipts. Tick **Store activation codes in
    protected storage** only if you want codes collected.
 6. Choose the writable **Destination folder** for the files and confirm. SkyCD creates the source
@@ -64,23 +64,23 @@ directly, so published versions appear in the marketplace without manual steps.
 
 The plugin adds one page under **Options → Plugins**:
 
-- **Purchase Inbox sources** — pick the saved source you are working on; **Physical destination**
+- **Purchase Inbox sources**: pick the saved source you are working on; **Physical destination**
   shows where its files live and is read-only here (change it with **Change source destination**
   on the catalog folder). After moving a catalog, click **Confirm destination** before resuming.
-- **Folders** — one server folder name per line, for example `INBOX` and `Receipts`.
-- **Optional sender filter** — an exact address or domain; leave blank for the whole mailbox.
-- **Rescan start date** (`yyyy-MM-dd`, blank means all time) and **Replacement app password** —
+- **Folders**: one server folder name per line, for example `INBOX` and `Receipts`.
+- **Optional sender filter**: an exact address or domain; leave blank for the whole mailbox.
+- **Rescan start date** (`yyyy-MM-dd`, blank means all time) and **Replacement app password**:
   blank keeps the stored credential. **Save source edits / reconnect** applies them.
 - **Pause**, **Resume**, **Scan now** and **Rescan date range** control when the mailbox is read.
 - **Remove source** stops monitoring and clears the saved credential but keeps the catalog folder,
   imported records, protected findings and invoice files. Tick the confirmation box first.
-- **Merge seller names** — map one original seller name to your canonical name for the selected
+- **Merge seller names**: map one original seller name to your canonical name for the selected
   source, for example `Example Store GmbH` → `Example Store`.
-- **Sender domain rules** — confirm a seller for a sending domain, mark a domain shared so it is
+- **Sender domain rules**: confirm a seller for a sending domain, mark a domain shared so it is
   never grouped as one seller, or clear a rule to return those purchases to an unknown seller.
-- **Review purchases** — the queue of unconfirmed findings. Correct the seller, product, order id
+- **Review purchases**: the queue of unconfirmed findings. Correct the seller, product, order id
   or document type, then **Approve / save corrections**, **Dismiss**, or **Return to review**.
-- **Protected findings** — **Reveal activation code**, **Copy activation code**, **Hide activation
+- **Protected findings**: **Reveal activation code**, **Copy activation code**, **Hide activation
   code** and **Open purchase link in browser** for the selected finding. **Refresh** reloads the
   page, and the status line reports the last action.
 

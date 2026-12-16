@@ -25,8 +25,15 @@ internal static class TestBackgroundTasks
                     {
                         // The app host owns fault logging.
                     }
+
+                    if (task.RescheduleInterval == 0)
+                    {
+                        break;
+                    }
+
+                    await Task.Delay(TimeSpan.FromSeconds(task.RescheduleInterval), lifetime.Token);
                 }
-                while (task.RescheduleInterval > 0 && !lifetime.IsCancellationRequested);
+                while (!lifetime.IsCancellationRequested);
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
             {

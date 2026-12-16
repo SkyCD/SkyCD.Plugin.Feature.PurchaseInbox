@@ -145,7 +145,7 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
                 {
                     foreach (var task in workers.Values)
                     {
-                        task.RequestScan();
+                        task.RequestScan(lifetime.Token);
                     }
                 }
             }
@@ -227,7 +227,6 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
                 ? DescribeConnectionFailure(connection)
                 : ErrorText("scan_failed", "Scan failed. Check connection, app password, TLS, protected storage and destination access.");
             try { await SaveAsync(source, token); } catch { }
-            throw;
         }
         finally
         {

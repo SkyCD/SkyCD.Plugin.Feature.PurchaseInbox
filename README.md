@@ -94,13 +94,13 @@ The plugin adds one page under **Options → Plugins**:
   catalog property. To reopen a protected catalog elsewhere, supply its catalog password and
   confirm a writable destination. If protected storage is unavailable, saving and scanning fail.
 - Invoice text is extracted by a separate worker process that needs an installed compatible
-  .NET 10 runtime; it runs with a timeout and a memory limit.
+  .NET runtime; it runs with a timeout and a memory limit.
 
 ## Contributing
 
 - Report bugs and request features through [GitHub Issues](https://github.com/SkyCD/SkyCD.Plugin.Feature.PurchaseInbox/issues).
 - To fix a bug or add a feature, fork the repository and open a pull request against `main`.
-- Development setup: .NET 10; check out [SkyCD](https://github.com/SkyCD/SkyCD) at `main`
+- Development setup: the current .NET SDK; check out [SkyCD](https://github.com/SkyCD/SkyCD) at `main`
   under `.host/SkyCD` (or point the MSBuild property `SkyCDHostRoot` at that checkout);
   restore requires access to the SkyCD GitHub Packages feed.
 - Build and test: `dotnet build SkyCD.Plugin.Feature.PurchaseInbox.slnx -c Release` and

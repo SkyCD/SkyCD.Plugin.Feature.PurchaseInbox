@@ -2,13 +2,12 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using SkyCD.SDK.Plugins;
-using SkyCD.SDK.Services;
 
 namespace SkyCD.Plugin.Feature.PurchaseInbox.Tests;
 
-internal sealed class TestBackgroundTasks : IBackgroundTaskService
+internal static class TestBackgroundTasks
 {
-    public Task<IAsyncDisposable> AttachAsync(IBackgroundTask task, CancellationToken cancellationToken = default)
+    public static Task<IAsyncDisposable> AttachAsync(IBackgroundTask task, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var lifetime = new CancellationTokenSource();
@@ -16,11 +15,18 @@ internal sealed class TestBackgroundTasks : IBackgroundTaskService
         {
             try
             {
-                await task.RunAsync(lifetime.Token);
-            }
-            catch (Exception) when (!lifetime.IsCancellationRequested)
-            {
-                // These tests exercise one run. The app host owns fault logging and rescheduling.
+                do
+                {
+                    try
+                    {
+                        await task.RunAsync(lifetime.Token);
+                    }
+                    catch (Exception) when (!lifetime.IsCancellationRequested)
+                    {
+                        // The app host owns fault logging.
+                    }
+                }
+                while (task.RescheduleInterval > 0 && !lifetime.IsCancellationRequested);
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
             {

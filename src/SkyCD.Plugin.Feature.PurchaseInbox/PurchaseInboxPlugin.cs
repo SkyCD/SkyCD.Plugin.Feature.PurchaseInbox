@@ -26,7 +26,7 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
     private readonly object gate = new();
     private readonly SemaphoreSlim transitions = new(1);
     private readonly List<PurchaseSource> sources = [];
-    private readonly List<IAsyncDisposable> workers = [];
+    private readonly Dictionary<string, PurchaseScanTask> workers = [];
     public const string StateProperty = "skycd.purchase_inbox_state";
     public string[] SecretPropertiesNames => [StateProperty];
     private readonly Dictionary<string, SourceState> states = [];
@@ -46,11 +46,9 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
     private readonly string checkpointRoot;
     private readonly Func<IMailTransport>? transportFactory;
     private readonly ITranslationService? translations;
-    private readonly IBackgroundTaskService? backgroundTasks;
 
-    public PurchaseInboxPlugin(ICatalogService catalogService, ITranslationService? translations = null,
-        IBackgroundTaskService? backgroundTasks = null)
-        : this(catalogService, null, null, translations, backgroundTasks)
+    public PurchaseInboxPlugin(ICatalogService catalogService, ITranslationService? translations = null)
+        : this(catalogService, null, null, translations)
     {
     }
 
@@ -58,13 +56,12 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SkyCD", "PurchaseInbox", "checkpoints");
 
     internal PurchaseInboxPlugin(ICatalogService catalogService, Func<IMailTransport>? transportFactory,
-        string? checkpointDirectory, ITranslationService? translations = null, IBackgroundTaskService? backgroundTasks = null)
+        string? checkpointDirectory, ITranslationService? translations = null)
     {
         ArgumentNullException.ThrowIfNull(catalogService);
         liveCatalogService = catalogService;
         this.transportFactory = transportFactory;
         this.translations = translations;
-        this.backgroundTasks = backgroundTasks;
         checkpointRoot = checkpointDirectory ?? DefaultCheckpointRoot;
     }
 
@@ -112,52 +109,74 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
         finally { persistence.Release(); }
     }
     public async Task ActivateAsync(CancellationToken cancellationToken = default)
-    { active = true; await SynchronizeAsync(cancellationToken); }
+    {
+        lock (gate) { active = true; }
+        await SynchronizeAsync(cancellationToken);
+    }
+
     public async Task DeactivateAsync(CancellationToken cancellationToken = default)
-    { active = false; lock (gate) { lifetime.Cancel(); drafts.Clear(); } await SynchronizeAsync(cancellationToken); }
+    {
+        lock (gate) { active = false; lifetime.Cancel(); drafts.Clear(); }
+        await SynchronizeAsync(cancellationToken);
+    }
+
     private async Task SynchronizeAsync(CancellationToken token)
     {
         await transitions.WaitAsync(token);
         try
         {
-            IAsyncDisposable[] old;
+            PurchaseScanTask[] current;
             lock (gate)
             {
                 lifetime.Cancel();
-                old = workers.ToArray();
+                current = workers.Values.ToArray();
             }
 
-            foreach (var registration in old)
+            foreach (var task in current)
             {
-                await registration.DisposeAsync();
-                workers.Remove(registration);
+                await task.WaitForIdleAsync();
             }
 
-            PurchaseSource[] pending;
-            CancellationToken catalogToken;
             lock (gate)
             {
                 lifetime.Dispose();
                 lifetime = new();
-                if (!active || catalog == null || OpenedCatalogPath != catalog || backgroundTasks is null)
-                    return;
-
-                pending = sources.Where(s => !s.Paused && !s.DestinationNeedsConfirmation).ToArray();
-                catalogToken = lifetime.Token;
-            }
-
-            foreach (var source in pending)
-            {
-                var sourceId = source.Source.SourceId;
-                var task = new PurchaseScanTask(async ct =>
+                if (active)
                 {
-                    using var run = CancellationTokenSource.CreateLinkedTokenSource(catalogToken, ct);
-                    await ScanSourceAsync(sourceId, run.Token);
-                });
-                workers.Add(await backgroundTasks.AttachAsync(task, token));
+                    foreach (var task in workers.Values)
+                    {
+                        task.RequestScan();
+                    }
+                }
             }
         }
         finally { transitions.Release(); }
+    }
+
+    private async Task RunScanAsync(string sourceId, CancellationToken token)
+    {
+        CancellationTokenSource run;
+        lock (gate)
+        {
+            if (!active || catalog is null || OpenedCatalogPath != catalog ||
+                !sources.Any(source => source.Source.SourceId == sourceId && !source.Paused && !source.DestinationNeedsConfirmation))
+            {
+                return;
+            }
+
+            run = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, token);
+        }
+
+        using (run)
+        {
+            try
+            {
+                await ScanSourceAsync(sourceId, run.Token);
+            }
+            catch (OperationCanceledException) when (run.IsCancellationRequested)
+            {
+            }
+        }
     }
 
     private async Task ScanSourceAsync(string sourceId, CancellationToken token)

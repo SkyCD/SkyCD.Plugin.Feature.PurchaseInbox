@@ -1,3 +1,5 @@
+using SkyCD.Plugin.Feature.PurchaseInbox.Import;
+using SkyCD.SDK.Plugins;
 using System.Text.Json;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
 using SkyCD.Plugin.Feature.PurchaseInbox.Exceptions;
@@ -123,6 +125,22 @@ public sealed partial class PurchaseInboxPlugin
         SourcesChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    public IReadOnlyList<IBackgroundTask> CreateBackgroundTasks(CatalogRecord folder, ICatalogMediaToken token)
+    {
+        lock (gate)
+        {
+            var id = liveScopes.FirstOrDefault(scope => ReferenceEquals(scope.Value.Token, token)).Key;
+            if (id is null)
+            {
+                return [];
+            }
+
+            var worker = new PurchaseScanTask(ct => RunScanAsync(id, ct));
+            workers.Add(id, worker);
+            return [worker];
+        }
+    }
+
     public async Task UnregisterAsync(ICatalogMediaToken token, CancellationToken cancellationToken)
     {
         lock (gate)
@@ -134,6 +152,7 @@ public sealed partial class PurchaseInboxPlugin
             }
 
             liveScopes.Remove(id);
+            workers.Remove(id);
             states.Remove(id);
             sources.RemoveAll(source => source.Source.SourceId == id);
             if (liveScopes.Count == 0)

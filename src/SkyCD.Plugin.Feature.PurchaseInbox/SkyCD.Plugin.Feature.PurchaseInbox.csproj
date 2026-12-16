@@ -3,7 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <SkyCdSdkVersion Condition="'$(SkyCdSdkVersion)' == ''">3.0.0-alpha.79</SkyCdSdkVersion>
+    <SkyCdSdkVersion Condition="'$(SkyCdSdkVersion)' == ''">3.0.0-alpha.86</SkyCdSdkVersion>
     <Version>0.1.0-alpha.4</Version>
     <PackageLicenseExpression>0BSD</PackageLicenseExpression>
     <Description>Read-only IMAP purchase inbox with portable protected catalog state.</Description>

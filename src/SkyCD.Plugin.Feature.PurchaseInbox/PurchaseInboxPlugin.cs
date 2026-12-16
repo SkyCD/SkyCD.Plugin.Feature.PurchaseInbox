@@ -26,7 +26,7 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
     private readonly object gate = new();
     private readonly SemaphoreSlim transitions = new(1);
     private readonly List<PurchaseSource> sources = [];
-    private readonly Dictionary<string, (CancellationTokenSource Cancel, Task Work)> workers = [];
+    private readonly List<IAsyncDisposable> workers = [];
     public const string StateProperty = "skycd.purchase_inbox_state";
     public string[] SecretPropertiesNames => [StateProperty];
     private readonly Dictionary<string, SourceState> states = [];
@@ -46,9 +46,11 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
     private readonly string checkpointRoot;
     private readonly Func<IMailTransport>? transportFactory;
     private readonly ITranslationService? translations;
+    private readonly IBackgroundTaskService? backgroundTasks;
 
-    public PurchaseInboxPlugin(ICatalogService catalogService, ITranslationService? translations = null)
-        : this(catalogService, null, null, translations)
+    public PurchaseInboxPlugin(ICatalogService catalogService, ITranslationService? translations = null,
+        IBackgroundTaskService? backgroundTasks = null)
+        : this(catalogService, null, null, translations, backgroundTasks)
     {
     }
 
@@ -56,12 +58,13 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SkyCD", "PurchaseInbox", "checkpoints");
 
     internal PurchaseInboxPlugin(ICatalogService catalogService, Func<IMailTransport>? transportFactory,
-        string? checkpointDirectory, ITranslationService? translations = null)
+        string? checkpointDirectory, ITranslationService? translations = null, IBackgroundTaskService? backgroundTasks = null)
     {
         ArgumentNullException.ThrowIfNull(catalogService);
         liveCatalogService = catalogService;
         this.transportFactory = transportFactory;
         this.translations = translations;
+        this.backgroundTasks = backgroundTasks;
         checkpointRoot = checkpointDirectory ?? DefaultCheckpointRoot;
     }
 
@@ -117,72 +120,102 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
         await transitions.WaitAsync(token);
         try
         {
-            (CancellationTokenSource Cancel, Task Work)[] old;
-            lock (gate) { lifetime.Cancel(); old = workers.Values.ToArray(); foreach (var worker in old) worker.Cancel.Cancel(); workers.Clear(); }
-            await Task.WhenAll(old.Select(w => w.Work));
-            foreach (var worker in old) worker.Cancel.Dispose();
+            IAsyncDisposable[] old;
             lock (gate)
             {
-                lifetime.Dispose(); lifetime = new();
-                if (!active || catalog == null || OpenedCatalogPath != catalog) return;
-                foreach (var source in sources.Where(s => !s.Paused && !s.DestinationNeedsConfirmation))
+                lifetime.Cancel();
+                old = workers.ToArray();
+            }
+
+            foreach (var registration in old)
+            {
+                await registration.DisposeAsync();
+                workers.Remove(registration);
+            }
+
+            PurchaseSource[] pending;
+            CancellationToken catalogToken;
+            lock (gate)
+            {
+                lifetime.Dispose();
+                lifetime = new();
+                if (!active || catalog == null || OpenedCatalogPath != catalog || backgroundTasks is null)
+                    return;
+
+                pending = sources.Where(s => !s.Paused && !s.DestinationNeedsConfirmation).ToArray();
+                catalogToken = lifetime.Token;
+            }
+
+            foreach (var source in pending)
+            {
+                var sourceId = source.Source.SourceId;
+                var task = new PurchaseScanTask(async ct =>
                 {
-                    var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-                    workers[source.Source.SourceId] = (cancellation, Task.Run(() => RunAsync(source, cancellation.Token)));
-                }
+                    using var run = CancellationTokenSource.CreateLinkedTokenSource(catalogToken, ct);
+                    await ScanSourceAsync(sourceId, run.Token);
+                });
+                workers.Add(await backgroundTasks.AttachAsync(task, token));
             }
         }
         finally { transitions.Release(); }
     }
-    private async Task RunAsync(PurchaseSource source, CancellationToken token)
+
+    private async Task ScanSourceAsync(string sourceId, CancellationToken token)
     {
+        PurchaseSource? source;
+        lock (gate)
+        {
+            source = sources.FirstOrDefault(candidate => candidate.Source.SourceId == sourceId);
+        }
+
+        if (source is null)
+            return;
+
         try
         {
-            while (!token.IsCancellationRequested)
+            Guard(source.CatalogPath, token);
+            source.Status = "Scanning";
+            source.Error = null;
+            var credential = await CredentialAsync(source.Account, token);
+            var sink = new ProtectedFindingSink(sourceId,
+                (reference, value, ct) => StoreValueAsync(source, reference, value, ct));
+            var scanner = new PurchaseScanner(new JsonCheckpointStore(Path.Combine(checkpointRoot, sourceId)),
+                transportFactory, protectedSink: sink);
+            var result = await scanner.ScanAsync(sourceId, source.Account.Account, credential, source.Options,
+                (finding, ct) => ReceiveAsync(source, finding, sink, ct), token);
+            token.ThrowIfCancellationRequested();
+            source.Status = result.Completed ? $"Up to date · {result.Processed} inspected" : "Partial scan";
+            if (result.Completed)
             {
-                try
+                source.LastScan = DateTimeOffset.UtcNow;
+                if (source.Options.Rescan)
                 {
-                    Guard(source.CatalogPath, token);
-                    source.Status = "Scanning"; source.Error = null;
-                    var credential = await CredentialAsync(source.Account, token);
-                    var sink = new ProtectedFindingSink(source.Source.SourceId,
-                        (reference, value, ct) => StoreValueAsync(source, reference, value, ct));
-                    var scanner = new PurchaseScanner(new JsonCheckpointStore(Path.Combine(checkpointRoot, source.Source.SourceId)), transportFactory, protectedSink: sink);
-                    var result = await scanner.ScanAsync(source.Source.SourceId, source.Account.Account, credential, source.Options,
-                        (finding, ct) => ReceiveAsync(source, finding, sink, ct), token);
-                    token.ThrowIfCancellationRequested();
-                    source.Status = result.Completed ? $"Up to date · {result.Processed} inspected" : "Partial scan";
-                    if (result.Completed)
+                    lock (gate)
                     {
-                        source.LastScan = DateTimeOffset.UtcNow;
-                        if (source.Options.Rescan)
-                        {
-                            lock (gate)
-                            {
-                                var index = sources.FindIndex(s => s.Source.SourceId == source.Source.SourceId);
-                                source = source with { Options = source.Options with { Rescan = false } };
-                                if (index >= 0) sources[index] = source;
-                            }
-                        }
+                        var index = sources.FindIndex(candidate => candidate.Source.SourceId == sourceId);
+                        source = source with { Options = source.Options with { Rescan = false } };
+                        if (index >= 0) sources[index] = source;
                     }
-                    await SaveAsync(source, token);
                 }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
-                catch (Exception exception)
-                {
-                    source.Status = "Needs attention";
-                    source.Error = exception is MailConnectionException connection
-                        ? DescribeConnectionFailure(connection)
-                        : ErrorText("scan_failed", "Scan failed. Check connection, app password, TLS, protected storage and destination access.");
-                    try { await SaveAsync(source, token); } catch { }
-                }
-                SourcesChanged?.Invoke(this, EventArgs.Empty);
-                await Task.Delay(TimeSpan.FromMinutes(5), token);
             }
+
+            await SaveAsync(source, token);
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch { /* Worker failures are isolated from other accounts. */ }
+        catch (Exception exception) when (exception is not OperationCanceledException || !token.IsCancellationRequested)
+        {
+            source.Status = "Needs attention";
+            source.Error = exception is MailConnectionException connection
+                ? DescribeConnectionFailure(connection)
+                : ErrorText("scan_failed", "Scan failed. Check connection, app password, TLS, protected storage and destination access.");
+            try { await SaveAsync(source, token); } catch { }
+            throw;
+        }
+        finally
+        {
+            SourcesChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
+
     public async Task RemoveSourceAsync(string sourceId, CancellationToken cancellationToken = default)
     {
         await PauseAsync(sourceId, true, cancellationToken);

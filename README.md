@@ -12,8 +12,6 @@ what it found, and files each purchase you approve under `Purchase Inbox / selle
 Invoice PDFs, links and activation codes are stored protected inside the catalog, so the
 catalog stays portable; nothing is downloaded, opened or emailed on its own.
 
-![SkyCD Options dialog with the Purchase Inbox plugin loaded](.github/images/SkyCD.Plugin.Feature.PurchaseInbox-options.png)
-
 ## Installation
 
 ### From the SkyCD marketplace (recommended)

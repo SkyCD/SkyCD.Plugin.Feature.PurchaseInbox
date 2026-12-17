@@ -2,6 +2,10 @@ name: Plugin NuGet
 
 on:
   pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'LICENSE'
+      - 'docs/**'
   merge_group:
   push:
     branches: [main]

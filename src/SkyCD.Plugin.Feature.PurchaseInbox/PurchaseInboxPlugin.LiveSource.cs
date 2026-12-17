@@ -17,9 +17,10 @@ public sealed partial class PurchaseInboxPlugin
     private const string FolderType = "purchase-inbox.imap";
     private const string PhysicalRoot = "skycd.live_source_root";
     private readonly ICatalogService liveCatalogService;
+    private readonly IFileFormatService fileFormats;
     private readonly Dictionary<string, (string FolderId, ICatalogMediaToken Token, string Destination)> liveScopes = [];
 
-    private string? OpenedCatalogPath => liveCatalogService.OpenedCatalogPath;
+    private string? OpenedCatalogPath => fileFormats.CurrentCatalogFilePath;
 
     public LiveSourceType Type => LiveSourceType.SourceFactory;
     public IReadOnlyCollection<string> SupportedFolderTypes { get; } = [FolderType];
@@ -177,11 +178,12 @@ public sealed partial class PurchaseInboxPlugin
         SourcesChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private Task WriteFolderStateAsync(SourceState state, CancellationToken token)
+    private async Task WriteFolderStateAsync(SourceState state, CancellationToken token)
     {
         var source = state.Source;
         var scope = GetLiveScope(source.CatalogPath, source.Source.SourceId, token);
-        return liveCatalogService.UpsertAsync(scope.Token, new CatalogRecord(scope.FolderId, source.Source.Label, CatalogRecordKind.Folder)
+        using var repository = liveCatalogService.GetCatalogRepository();
+        await repository.UpsertAsync(scope.Token, new CatalogRecord(scope.FolderId, source.Source.Label, CatalogRecordKind.Folder)
         {
             Properties = new Dictionary<string, object?> { [StateProperty] = JsonSerializer.Serialize(state) }
         }, token);

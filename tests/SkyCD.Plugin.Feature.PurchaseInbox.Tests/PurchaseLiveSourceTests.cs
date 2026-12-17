@@ -1,3 +1,4 @@
+using SkyCD.SDK.Capabilities.FileFormats;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Exceptions;
 using SkyCD.SDK.Capabilities.Catalog;
@@ -19,7 +20,7 @@ public sealed class PurchaseLiveSourceTests
         Assert.Contains("authentication_failed:", catalog.GetCatalog("en"));
         Assert.Contains(LithuanianTranslations.Authentication, catalog.GetCatalog("lt"));
 
-        var plugin = new PurchaseInboxPlugin(new TestCatalog(), new LithuanianTranslations());
+        var plugin = new PurchaseInboxPlugin(new TestCatalog(), new TestCatalog(), new LithuanianTranslations());
         var diagnostic = new IOException("Private server diagnostic.");
         var failure = new MailConnectionException(ConnectionFailure.Authentication, diagnostic);
 
@@ -64,7 +65,7 @@ public sealed class PurchaseLiveSourceTests
     public async Task PurchaseSettingsAreOnlyPersistedThroughTheRegisteredFolderToken()
     {
         var catalog = new TestCatalog();
-        var plugin = new PurchaseInboxPlugin(catalog);
+        var plugin = new PurchaseInboxPlugin(catalog, catalog);
         var source = Assert.IsAssignableFrom<ILiveSource>(plugin);
         var folderType = Assert.Single(source.SupportedFolderTypes);
         var account = new ImapAccount("test", "Purchases", "imap.example.test", 993,
@@ -109,8 +110,22 @@ public sealed class PurchaseLiveSourceTests
 
     private sealed class TestToken : ICatalogMediaToken;
 
-    private sealed class TestCatalog : ICatalogService
+    private sealed class TestCatalog : ICatalogService, ICatalogRepository, IFileFormatService
     {
+        public string Id => "test";
+        public ICatalogRepository GetCatalogRepository(string? catalogId = null) => this;
+        public ICatalogRepository CreateTemporaryCatalogRepository() => throw new NotSupportedException();
+        public void Dispose() { }
+
+        public string? CurrentCatalogFilePath => OpenedCatalogPath;
+        public IReadOnlyList<FileFormatDescriptor> ReadableFormats => [];
+        public IReadOnlyList<FileFormatDescriptor> WritableFormats => [];
+        public IReadOnlyList<FileFormatDescriptor> ExportOnlyFormats => [];
+        public string? DefaultWritingFormatId => null;
+        public string? DefaultExportFormatId => null;
+        public IFileReader GetReader(string fileName) => throw new NotSupportedException();
+        public IFileWriter GetWriter(string formatId) => throw new NotSupportedException();
+
         public string OpenedCatalogPath => "purchase-test.catalog";
         public List<(ICatalogMediaToken Token, CatalogRecord Record)> Writes { get; } = [];
 

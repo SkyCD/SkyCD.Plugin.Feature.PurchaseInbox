@@ -47,19 +47,20 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
     private readonly Func<IMailTransport>? transportFactory;
     private readonly ITranslationService? translations;
 
-    public PurchaseInboxPlugin(ICatalogService catalogService, ITranslationService? translations = null)
-        : this(catalogService, null, null, translations)
+    public PurchaseInboxPlugin(ICatalogService catalogService, IFileFormatService fileFormats, ITranslationService? translations = null)
+        : this(catalogService, fileFormats, null, null, translations)
     {
     }
 
     private static string DefaultCheckpointRoot => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SkyCD", "PurchaseInbox", "checkpoints");
 
-    internal PurchaseInboxPlugin(ICatalogService catalogService, Func<IMailTransport>? transportFactory,
+    internal PurchaseInboxPlugin(ICatalogService catalogService, IFileFormatService fileFormats, Func<IMailTransport>? transportFactory,
         string? checkpointDirectory, ITranslationService? translations = null)
     {
         ArgumentNullException.ThrowIfNull(catalogService);
         liveCatalogService = catalogService;
+        this.fileFormats = fileFormats;
         this.transportFactory = transportFactory;
         this.translations = translations;
         checkpointRoot = checkpointDirectory ?? DefaultCheckpointRoot;
@@ -644,9 +645,10 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
             records.Add(Record("document:" + document.Hash, document.Classification.Type + ".pdf", properties, file));
         }
         var scope = GetLiveScope(source.CatalogPath, source.Source.SourceId, token);
+        using var repository = liveCatalogService.GetCatalogRepository();
         foreach (var record in records)
         {
-            await liveCatalogService.UpsertAsync(scope.Token, record, token);
+            await repository.UpsertAsync(scope.Token, record, token);
         }
 
         CatalogRecord Record(string id, string name, IReadOnlyDictionary<string, string> metadata, string? file = null) =>

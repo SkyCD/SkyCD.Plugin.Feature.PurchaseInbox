@@ -279,7 +279,7 @@
       "SkyCD.Resource.Icons.Lobe": {
         "type": "Transitive",
         "resolved": "6.21.0",
-        "contentHash": "pm6ZCu1sBCo86G/BkxygdN7ZbmJatimVGi3lFdXVFx26o0XyJVr4N8MCaSsqwaeX8v4kDwhoh2ig0o588bAYIQ=="
+        "contentHash": "kSmfXXndfpWSGTISvsAp9qP0Y8Fm0v2+UiL97Gi4L6R+NOLbKFfQVMGH/aXkVe34RAD8fN7WsYePppDT93BtWg=="
       },
       "SkyCD.SDK": {
         "type": "Transitive",
@@ -325,7 +325,7 @@
       "SkyCD.UI.Sounds": {
         "type": "Transitive",
         "resolved": "0.1.0",
-        "contentHash": "2e57gX/A9b288FMS8H+cCkqUMX1GBWDC/TYYF32/YBPVNBXPQAR0TwbQBwBJSlowBxS8EcjRVfZLsbTjg9n9GA=="
+        "contentHash": "yrbBU/0LRau3gKbDGqSBTOa6vvyWwj0TaV4+ztPCc2F38iiDix6jQQpSHpKF/ciMgh+n6tNYaMau0ab+u9U+IA=="
       },
       "SmartFormat": {
         "type": "Transitive",

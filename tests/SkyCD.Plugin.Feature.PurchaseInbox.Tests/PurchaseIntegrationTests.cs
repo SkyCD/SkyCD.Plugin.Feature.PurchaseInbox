@@ -3,6 +3,7 @@ using SkyCD.SDK.Capabilities.FileFormats;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -110,7 +111,7 @@ public sealed class PurchaseIntegrationTests
         Assert.Empty(fixture.Plugin.Snapshot().Select(source => source.Source));
         Assert.Single(fixture.Host.Imports);
         Assert.Single(fixture.Plugin.ReviewKeys());
-        var retained = Assert.Single(fixture.Host.Folders["synthetic.catalog"].Values).Properties[PurchaseInboxPlugin.StateProperty];
+        var retained = Assert.Single(fixture.Host.Folders["synthetic.catalog"].Values).ConfigurationJson;
         Assert.DoesNotContain("synthetic-password", retained);
         Assert.Contains("bearer-secret", await fixture.Plugin.RevealAsync(protectedLink));
         var fresh = new PurchaseInboxPlugin(fixture.Host, fixture.Host);
@@ -228,7 +229,7 @@ public sealed class PurchaseIntegrationTests
     public void PublicConstructorRequiresOnlyScopedServices()
     {
         var constructor = Assert.Single(typeof(PurchaseInboxPlugin).GetConstructors());
-        Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.{PurchaseInboxPlugin.StateProperty}", new PurchaseInboxPlugin(new Host(), new Host()).SecretPropertiesNames);
+        Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.password", new PurchaseInboxPlugin(new Host(), new Host()).SecretPropertiesNames);
         Assert.True(typeof(IHasSecretProperties).IsAssignableFrom(typeof(PurchaseInboxPlugin)));
         Assert.Equal(new[] { typeof(ICatalogService), typeof(IFileFormatService), typeof(ITranslationService) },
             constructor.GetParameters().Select(parameter => parameter.ParameterType));
@@ -272,7 +273,7 @@ public sealed class PurchaseIntegrationTests
         var review = (await fixture.Plugin.GetReviewAsync(key))!;
         await fixture.Plugin.DecideAsync(key, review with { Decision = "Dismissed", Seller = "Corrected seller" });
         var folder = fixture.Host.Folders["synthetic.catalog"][source.SourceId];
-        var saved = JsonSerializer.Deserialize<PersistedState>(folder.Properties[PurchaseInboxPlugin.StateProperty])!;
+        var saved = JsonSerializer.Deserialize<PurchaseInboxSourceConfiguration>(folder.ConfigurationJson, JsonSerializerOptions.Web)!;
         var sink = new Import.ProtectedFindingSink(source.SourceId, (reference, value, _) =>
         { saved.Values[reference] = value; return Task.CompletedTask; });
         var code = await sink.StoreCodeAsync("code", "ABCDE-FGHIJ".AsMemory(), CancellationToken.None);
@@ -291,8 +292,7 @@ public sealed class PurchaseIntegrationTests
         {
             [source.SourceId] = folder with
             {
-                Properties = new Dictionary<string, string>
-                { [PurchaseInboxPlugin.StateProperty] = JsonSerializer.Serialize(saved) }
+                ConfigurationJson = JsonSerializer.Serialize(saved, JsonSerializerOptions.Web)
             }
         };
         var fresh = new PurchaseInboxPlugin(fixture.Host, fixture.Host);
@@ -441,12 +441,11 @@ public sealed class PurchaseIntegrationTests
         using var fixture = new Fixture();
         var source = await fixture.AddAsync();
         var folder = fixture.Host.Folders["synthetic.catalog"][source.SourceId];
-        var state = JsonSerializer.Deserialize<PersistedState>(folder.Properties[PurchaseInboxPlugin.StateProperty])!;
-        state = state with { Source = state.Source with { DestinationMachine = Environment.MachineName + "-other" } };
+        var state = JsonNode.Parse(folder.ConfigurationJson)!.AsObject();
+        state["destinationMachine"] = Environment.MachineName + "-other";
         fixture.Host.Folders["synthetic.catalog"][source.SourceId] = folder with
         {
-            Properties = new Dictionary<string, string>
-            { [PurchaseInboxPlugin.StateProperty] = JsonSerializer.Serialize(state) }
+            ConfigurationJson = state.ToJsonString(JsonSerializerOptions.Web)
         };
         var fresh = new PurchaseInboxPlugin(fixture.Host, fixture.Host);
         await fixture.Host.RegisterAsync(fresh);
@@ -503,17 +502,17 @@ public sealed class PurchaseIntegrationTests
         var sink = new Import.ProtectedFindingSink(first.SourceId, (_, _, _) => Task.CompletedTask);
         await (Task)receive.Invoke(fresh, [fresh.Snapshot().Single(s => s.Source.SourceId == first.SourceId), incoming, sink, CancellationToken.None])!;
         Assert.Equal("p-Canonical", fixture.Host.Imports.Last().Records[0].FolderSegments[1]);
-        var json = fixture.Host.Folders["synthetic.catalog"][first.SourceId].Properties[PurchaseInboxPlugin.StateProperty];
+        var json = fixture.Host.Folders["synthetic.catalog"][first.SourceId].ConfigurationJson;
         using var state = JsonDocument.Parse(json);
-        Assert.Equal("Canonical", state.RootElement.GetProperty("SellerAliases").GetProperty("Raw").GetString());
+        Assert.Equal("Canonical", state.RootElement.GetProperty("sellerAliases").GetProperty("Raw").GetString());
         await fresh.RemoveSourceAsync(first.SourceId);
-        Assert.Contains("SellerAliases", fixture.Host.Folders["synthetic.catalog"][first.SourceId].Properties[PurchaseInboxPlugin.StateProperty]);
+        Assert.Contains("sellerAliases", fixture.Host.Folders["synthetic.catalog"][first.SourceId].ConfigurationJson);
         fixture.Host.CatalogPath = "moved.catalog";
         fixture.Host.Folders["moved.catalog"] = new(fixture.Host.Folders["synthetic.catalog"]);
         var moved = new PurchaseInboxPlugin(fixture.Host, fixture.Host);
         await fixture.Host.RegisterAsync(moved);
         Assert.Equal("Approved", (await moved.GetReviewAsync("future"))!.Decision);
-        Assert.Contains("Canonical", fixture.Host.Folders["moved.catalog"][first.SourceId].Properties[PurchaseInboxPlugin.StateProperty]);
+        Assert.Contains("Canonical", fixture.Host.Folders["moved.catalog"][first.SourceId].ConfigurationJson);
         // The remaining active source carries its own aliases across a catalog move.
         fixture.Host.CatalogPath = "synthetic.catalog";
         await fixture.Plugin.MergeSellersAsync(second.SourceId, "Raw", "Other canonical");
@@ -654,11 +653,11 @@ public sealed class PurchaseIntegrationTests
         await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fresh.MergeSellersAsync(source.SourceId, "CANONICAL", "RAW"));
         await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fresh.MergeSellersAsync(source.SourceId, "Same", "SAME"));
         var folder = fixture.Host.Folders["synthetic.catalog"][source.SourceId];
-        var json = folder.Properties[PurchaseInboxPlugin.StateProperty];
+        var json = folder.ConfigurationJson;
         // Deliberately corrupt the persisted map with conflicting case variants.
         json = json.Replace("\"raw\":\"Canonical\"", "\"raw\":\"Canonical\",\"RAW\":\"Different\"");
         fixture.Host.Folders["synthetic.catalog"][source.SourceId] = folder with
-        { Properties = new Dictionary<string, string> { [PurchaseInboxPlugin.StateProperty] = json } };
+        { ConfigurationJson = json };
         fresh = new PurchaseInboxPlugin(fixture.Host, fixture.Host);
         await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fixture.Host.RegisterAsync(fresh));
         Assert.Empty(fresh.Snapshot());
@@ -689,9 +688,6 @@ public sealed class PurchaseIntegrationTests
         { Decision = "Approved" };
     }
 
-    private sealed record PersistedState(PurchaseSource Source, string Credential,
-        Dictionary<string, string> Values, Dictionary<string, ReviewItem> Reviews);
-
     private sealed class Fixture : IDisposable
     {
         public string Root { get; } = Path.Combine(AppContext.BaseDirectory, "purchase-tests-" + Guid.NewGuid().ToString("N"));
@@ -710,8 +706,8 @@ public sealed class PurchaseIntegrationTests
             var account = new ImapAccount("synthetic-account", "Test account", "imap.example.test", 993,
                 ImapTlsMode.ImplicitTls, "test@example.test");
             var settings = Plugin.CreateLiveSettings(catalogPath, "parent", account, new(), "synthetic-password", CancellationToken.None);
-            var state = JsonSerializer.Deserialize<PersistedState>(settings[PurchaseInboxPlugin.StateProperty]!)!;
-            var id = state.Source.Source.SourceId;
+            var configurationJson = PurchaseLiveSourceTests.SerializeSettings(settings);
+            var id = JsonSerializer.Deserialize<PurchaseInboxSourceConfiguration>(configurationJson, JsonSerializerOptions.Web)!.SourceId!;
             var destination = Path.Combine(Root, "invoices");
             Directory.CreateDirectory(destination);
             if (!Host.Folders.TryGetValue(catalogPath, out var folders))
@@ -720,7 +716,7 @@ public sealed class PurchaseIntegrationTests
             }
 
             folders.Add(id, new TestFolder(id, "parent", "Purchases", destination,
-                settings.ToDictionary(entry => entry.Key, entry => entry.Value!)));
+                configurationJson));
             await Host.RegisterAsync(Plugin);
             return Plugin.Snapshot().Single(entry => entry.Source.SourceId == id).Source;
         }
@@ -749,7 +745,7 @@ public sealed class PurchaseIntegrationTests
         public ValueTask DisposeAsync() { fixture.Disposed.TrySetResult(); return ValueTask.CompletedTask; }
     }
     private sealed record TestFolder(string Id, string? ParentId, string Label, string Destination,
-        IReadOnlyDictionary<string, string> Properties);
+        string ConfigurationJson);
 
     private sealed record ImportBatch(string CatalogPath, string SourceId, string? CatalogParentId, List<ImportedRecord> Records);
 
@@ -810,7 +806,7 @@ public sealed class PurchaseIntegrationTests
                 }
 
                 var token = new ScopedToken(path, folder.Id);
-                var properties = new Dictionary<string, object?> { [SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration] = new PurchaseInboxSourceConfiguration { State = folder.Properties[PurchaseInboxPlugin.StateProperty] } };
+                var properties = new Dictionary<string, object?> { [SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration] = JsonSerializer.Deserialize<PurchaseInboxSourceConfiguration>(folder.ConfigurationJson, JsonSerializerOptions.Web) };
                 properties["skycd.live_source_root"] = folder.Destination;
                 tokens.Add(token);
                 try
@@ -887,10 +883,15 @@ public sealed class PurchaseIntegrationTests
             if (record.Kind == CatalogRecordKind.Folder)
             {
                 Assert.Equal(folder.Id, record.Id);
-                folders[folder.Id] = folder with
+                var configuration = JsonNode.Parse(folder.ConfigurationJson)!.AsObject();
+                foreach (var (key, value) in Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(record.Properties[SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration]))
                 {
-                    Properties = Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(record.Properties[SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration]).ToDictionary(entry => entry.Key, entry => Assert.IsType<string>(entry.Value))
-                };
+                    if (value is null)
+                        configuration.Remove(key);
+                    else
+                        configuration[key] = JsonSerializer.SerializeToNode(value, JsonSerializerOptions.Web);
+                }
+                folders[folder.Id] = folder with { ConfigurationJson = configuration.ToJsonString(JsonSerializerOptions.Web) };
                 if (Imports.Count != 0)
                 {
                     Imported.TrySetResult();

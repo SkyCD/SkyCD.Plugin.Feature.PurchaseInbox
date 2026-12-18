@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using SkyCD.Plugin.Feature.PurchaseInbox.Configuration;
 using SkyCD.SDK.Properties;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
@@ -29,8 +28,18 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
     private readonly SemaphoreSlim transitions = new(1);
     private readonly List<PurchaseSource> sources = [];
     private readonly Dictionary<string, PurchaseScanTask> workers = [];
-    public static readonly string StateProperty = JsonNamingPolicy.CamelCase.ConvertName(nameof(PurchaseInboxSourceConfiguration.State));
-    public string[] SecretPropertiesNames => [$"{KnownPropertyKeys.LiveSourceConfiguration}.{StateProperty}"];
+    public string[] SecretPropertiesNames =>
+    [
+        $"{KnownPropertyKeys.LiveSourceConfiguration}.username",
+        $"{KnownPropertyKeys.LiveSourceConfiguration}.password",
+        $"{KnownPropertyKeys.LiveSourceConfiguration}.accountLabel",
+        $"{KnownPropertyKeys.LiveSourceConfiguration}.options",
+        $"{KnownPropertyKeys.LiveSourceConfiguration}.values",
+        $"{KnownPropertyKeys.LiveSourceConfiguration}.reviews",
+        $"{KnownPropertyKeys.LiveSourceConfiguration}.sellerAliases",
+        $"{KnownPropertyKeys.LiveSourceConfiguration}.senderDomainSellers",
+        $"{KnownPropertyKeys.LiveSourceConfiguration}.sharedSenderDomains",
+    ];
     private readonly Dictionary<string, SourceState> states = [];
     private readonly Dictionary<string, string> drafts = [];
     private readonly SemaphoreSlim persistence = new(1);

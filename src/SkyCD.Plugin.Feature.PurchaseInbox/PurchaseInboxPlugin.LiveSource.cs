@@ -1,3 +1,5 @@
+using SkyCD.SDK.Properties;
+using SkyCD.Plugin.Feature.PurchaseInbox.Configuration;
 using SkyCD.Plugin.Feature.PurchaseInbox.Import;
 using SkyCD.SDK.Plugins;
 using System.Text.Json;
@@ -23,6 +25,8 @@ public sealed partial class PurchaseInboxPlugin
     private string? OpenedCatalogPath => fileFormats.CurrentCatalogFilePath;
 
     public LiveSourceType Type => LiveSourceType.SourceFactory;
+    public System.Type ConfigurationModelType => typeof(PurchaseInboxSourceConfiguration);
+
     public IReadOnlyCollection<string> SupportedFolderTypes { get; } = [FolderType];
 
     public Task<PluginConfigurationPage?> GetFormFieldsForCreateAsync(string folderType, string? catalogPath,
@@ -61,10 +65,11 @@ public sealed partial class PurchaseInboxPlugin
 
     public async Task RegisterAsync(CatalogRecord folder, ICatalogMediaToken token, CancellationToken cancellationToken)
     {
+        var configuration = (PurchaseInboxSourceConfiguration)LiveSourceConfiguration.Parse(folder, ConfigurationModelType);
         if (OpenedCatalogPath is not { } path || folder.SourceType != FolderType ||
             folder.Properties.GetValueOrDefault(PhysicalRoot) is not string destination ||
             !Path.IsPathFullyQualified(destination) ||
-            folder.Properties.GetValueOrDefault(StateProperty) is not string serialized ||
+            configuration.State is not string serialized ||
             JsonSerializer.Deserialize<SourceState>(serialized) is not { } state)
         {
             return;
@@ -185,7 +190,10 @@ public sealed partial class PurchaseInboxPlugin
         using var repository = liveCatalogService.GetCatalogRepository();
         await repository.UpsertAsync(scope.Token, new CatalogRecord(scope.FolderId, source.Source.Label, CatalogRecordKind.Folder)
         {
-            Properties = new Dictionary<string, object?> { [StateProperty] = JsonSerializer.Serialize(state) }
+            Properties = new Dictionary<string, object?>
+            {
+                [KnownPropertyKeys.LiveSourceConfiguration] = new Dictionary<string, object?> { [StateProperty] = JsonSerializer.Serialize(state) }
+            }
         }, token);
     }
 

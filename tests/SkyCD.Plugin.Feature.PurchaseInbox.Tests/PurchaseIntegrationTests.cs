@@ -809,7 +809,7 @@ public sealed class PurchaseIntegrationTests
                 }
 
                 var token = new ScopedToken(path, folder.Id);
-                var properties = folder.Properties.ToDictionary(entry => entry.Key, entry => (object?)entry.Value);
+                var properties = new Dictionary<string, object?> { [SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration] = folder.Properties.ToDictionary(entry => entry.Key, entry => (object?)entry.Value) };
                 properties["skycd.live_source_root"] = folder.Destination;
                 tokens.Add(token);
                 try
@@ -888,7 +888,7 @@ public sealed class PurchaseIntegrationTests
                 Assert.Equal(folder.Id, record.Id);
                 folders[folder.Id] = folder with
                 {
-                    Properties = record.Properties.ToDictionary(entry => entry.Key, entry => Assert.IsType<string>(entry.Value))
+                    Properties = record.SourceConfiguration.ToDictionary(entry => entry.Key, entry => Assert.IsType<string>(entry.Value))
                 };
                 if (Imports.Count != 0)
                 {

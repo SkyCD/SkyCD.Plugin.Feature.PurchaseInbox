@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using SkyCD.Plugin.Feature.PurchaseInbox.Configuration;
 using SkyCD.SDK.Capabilities.FileFormats;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Exceptions;
@@ -74,16 +77,26 @@ public sealed class PurchaseLiveSourceTests
             new ScanOptions { Folders = ["INBOX"] }, "test-app-password", CancellationToken.None);
         Assert.Empty(plugin.Snapshot());
         Assert.Empty(catalog.Writes);
-        Assert.Contains(PurchaseInboxPlugin.StateProperty, plugin.SecretPropertiesNames);
+        Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.username", plugin.SecretPropertiesNames);
+        Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.password", plugin.SecretPropertiesNames);
+        Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.values", plugin.SecretPropertiesNames);
+        Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.reviews", plugin.SecretPropertiesNames);
+        Assert.Equal("imap.example.test", settings["host"]);
+        Assert.Equal("993", settings["port"]);
+        Assert.Equal("purchases@example.test", settings["username"]);
+        Assert.Equal("test-app-password", settings["password"]);
+        var configuration = JsonSerializer.Deserialize<PurchaseInboxSourceConfiguration>(SerializeSettings(settings), JsonSerializerOptions.Web)!;
+        Assert.Equal(ImapTlsMode.ImplicitTls, configuration.TlsMode);
+        Assert.Equal(new[] { "INBOX" }, configuration.Options.Folders);
 
         var destination = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "purchase-integration"));
-        var properties = settings.ToDictionary(entry => entry.Key, entry => (object?)entry.Value);
+        var properties = new Dictionary<string, object?> { [SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration] = configuration };
         properties["skycd.live_source_root"] = destination;
         var folder = new CatalogRecord("registered-folder", "Receipts", CatalogRecordKind.Folder)
         {
             ParentId = "parent",
             SourceType = folderType,
-            Properties = properties
+            Properties = new SkyCD.SDK.Properties.PropertiesCollection(properties)
         };
         var token = new TestToken();
         await source.RegisterAsync(folder, token, CancellationToken.None);
@@ -106,6 +119,18 @@ public sealed class PurchaseLiveSourceTests
         await source.UnregisterAsync(token, CancellationToken.None);
         Assert.Empty(plugin.Snapshot());
         Assert.Single(catalog.Writes);
+    }
+
+    internal static string SerializeSettings(IReadOnlyDictionary<string, string?> settings)
+    {
+        var properties = JsonSerializerOptions.Web.GetTypeInfo(typeof(PurchaseInboxSourceConfiguration)).Properties
+            .ToDictionary(property => property.Name, property => property.PropertyType);
+        var json = new JsonObject();
+        foreach (var (key, value) in settings)
+        {
+            json[key] = value is null || properties[key] == typeof(string) ? JsonValue.Create(value) : JsonNode.Parse(value);
+        }
+        return json.ToJsonString(JsonSerializerOptions.Web);
     }
 
     private sealed class TestToken : ICatalogMediaToken;

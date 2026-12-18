@@ -1,3 +1,5 @@
+using SkyCD.SDK.Properties;
+using SkyCD.Plugin.Feature.PurchaseInbox.Configuration;
 using SkyCD.Plugin.Feature.PurchaseInbox.Import;
 using SkyCD.SDK.Plugins;
 using System.Text.Json;
@@ -23,6 +25,8 @@ public sealed partial class PurchaseInboxPlugin
     private string? OpenedCatalogPath => fileFormats.CurrentCatalogFilePath;
 
     public LiveSourceType Type => LiveSourceType.SourceFactory;
+    public System.Type ConfigurationModelType => typeof(PurchaseInboxSourceConfiguration);
+
     public IReadOnlyCollection<string> SupportedFolderTypes { get; } = [FolderType];
 
     public Task<PluginConfigurationPage?> GetFormFieldsForCreateAsync(string folderType, string? catalogPath,
@@ -53,35 +57,48 @@ public sealed partial class PurchaseInboxPlugin
         var source = new PurchaseSource(new(id, "", account.Label),
             catalogPath, parentId, new SavedAccount(account, id), options);
         var state = new SourceState(source, password, [], []);
-        return new Dictionary<string, string?>
-        {
-            [StateProperty] = JsonSerializer.Serialize(state)
-        };
+        return JsonSerializer.SerializeToElement(ToConfiguration(state), JsonSerializerOptions.Web)
+            .EnumerateObject().ToDictionary(field => field.Name, field => field.Value.ValueKind switch
+            {
+                JsonValueKind.Null => null,
+                JsonValueKind.String => field.Value.GetString(),
+                _ => field.Value.GetRawText()
+            });
     }
 
     public async Task RegisterAsync(CatalogRecord folder, ICatalogMediaToken token, CancellationToken cancellationToken)
     {
-        if (OpenedCatalogPath is not { } path || folder.SourceType != FolderType ||
+        var configuration = folder.Properties.GetValue<PurchaseInboxSourceConfiguration>(KnownPropertyKeys.LiveSourceConfiguration);
+        if (OpenedCatalogPath is not { } path || folder.SourceType != FolderType || configuration is null ||
             folder.Properties.GetValueOrDefault(PhysicalRoot) is not string destination ||
-            !Path.IsPathFullyQualified(destination) ||
-            folder.Properties.GetValueOrDefault(StateProperty) is not string serialized ||
-            JsonSerializer.Deserialize<SourceState>(serialized) is not { } state)
+            !Path.IsPathFullyQualified(destination))
         {
             return;
         }
 
-        if (!Guid.TryParseExact(state.Source.Source.SourceId, "N", out _))
+        if (configuration.SourceId is not { } sourceId || !Guid.TryParseExact(sourceId, "N", out _) ||
+            configuration.AccountId is not { } accountId || configuration.AccountLabel is not { } accountLabel ||
+            configuration.Host is not { } host || configuration.Username is not { } username ||
+            configuration.CredentialReference is not { } credentialReference ||
+            !configuration.Removed && string.IsNullOrEmpty(configuration.Password))
         {
             throw new PurchaseInboxException();
         }
 
-        var source = state.Source with
+        var account = new ImapAccount(accountId, accountLabel, host, configuration.Port, configuration.TlsMode, username);
+        account.Validate();
+        configuration.Options.Validate();
+        var source = new PurchaseSource(new(sourceId, destination, folder.Name), path, folder.ParentId,
+            new SavedAccount(account, credentialReference), configuration.Options)
         {
-            CatalogPath = path,
-            ParentId = folder.ParentId,
-            Source = state.Source.Source with { DestinationFolder = destination, Label = folder.Name }
+            Paused = configuration.Paused,
+            DestinationNeedsConfirmation = configuration.DestinationNeedsConfirmation,
+            DestinationMachine = configuration.DestinationMachine ?? string.Empty,
+            LastScan = configuration.LastScan,
+            Status = configuration.Status,
+            Error = configuration.Error
         };
-        if (state.Source.CatalogPath != path || state.Source.DestinationMachine != Environment.MachineName)
+        if (configuration.CatalogPath != path || configuration.DestinationMachine != Environment.MachineName)
         {
             source.DestinationNeedsConfirmation = true;
             source.Paused = true;
@@ -89,24 +106,26 @@ public sealed partial class PurchaseInboxPlugin
             source.Error = ErrorText("catalog_moved", "Catalog moved. Confirm the physical destination before resuming.");
         }
 
-        var aliases = CaseInsensitiveMap(state.SellerAliases);
+        var aliases = CaseInsensitiveMap(configuration.SellerAliases);
         foreach (var name in aliases.Keys)
         {
             _ = ResolveSeller(aliases, name);
         }
+
+        var state = new SourceState(source, configuration.Password ?? string.Empty, configuration.Values,
+            configuration.Reviews, configuration.Removed)
+        {
+            SellerAliases = aliases,
+            SenderDomainSellers = CaseInsensitiveMap(configuration.SenderDomainSellers),
+            SharedSenderDomains = new(configuration.SharedSenderDomains, StringComparer.OrdinalIgnoreCase)
+        };
 
         lock (gate)
         {
             catalog = path;
             Guard(path, cancellationToken);
             liveScopes.Add(source.Source.SourceId, (folder.Id, token, destination));
-            states.Add(source.Source.SourceId, state with
-            {
-                Source = source,
-                SellerAliases = aliases,
-                SenderDomainSellers = CaseInsensitiveMap(state.SenderDomainSellers),
-                SharedSenderDomains = new(state.SharedSenderDomains, StringComparer.OrdinalIgnoreCase)
-            });
+            states.Add(source.Source.SourceId, state);
             if (!state.Removed)
             {
                 sources.Add(source);
@@ -178,14 +197,59 @@ public sealed partial class PurchaseInboxPlugin
         SourcesChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    private static PurchaseInboxSourceConfiguration ToConfiguration(SourceState state)
+    {
+        var source = state.Source;
+        var account = source.Account.Account;
+        return new PurchaseInboxSourceConfiguration
+        {
+            SourceId = source.Source.SourceId,
+            CatalogPath = source.CatalogPath,
+            DestinationMachine = source.DestinationMachine,
+            AccountId = account.Id,
+            AccountLabel = account.Label,
+            CredentialReference = source.Account.SecretReference,
+            Host = account.Host,
+            Port = account.Port,
+            TlsMode = account.Tls,
+            Username = account.Username,
+            Password = state.Credential,
+            Options = source.Options,
+            Paused = source.Paused,
+            DestinationNeedsConfirmation = source.DestinationNeedsConfirmation,
+            LastScan = source.LastScan,
+            Status = source.Status,
+            Error = source.Error,
+            Removed = state.Removed,
+            Values = state.Values,
+            Reviews = state.Reviews,
+            SellerAliases = state.SellerAliases,
+            SenderDomainSellers = state.SenderDomainSellers,
+            SharedSenderDomains = state.SharedSenderDomains
+        };
+    }
+
     private async Task WriteFolderStateAsync(SourceState state, CancellationToken token)
     {
         var source = state.Source;
         var scope = GetLiveScope(source.CatalogPath, source.Source.SourceId, token);
+        var fields = JsonSerializer.SerializeToElement(ToConfiguration(state), JsonSerializerOptions.Web)
+            .EnumerateObject().Where(field => field.Name != "isEnabled")
+            .ToDictionary(field => field.Name, field => field.Value.ValueKind switch
+            {
+                JsonValueKind.Null => null,
+                JsonValueKind.String => (object?)field.Value.GetString(),
+                JsonValueKind.True or JsonValueKind.False => field.Value.GetBoolean(),
+                JsonValueKind.Number => field.Value.GetInt64(),
+                _ => field.Value
+            });
         using var repository = liveCatalogService.GetCatalogRepository();
         await repository.UpsertAsync(scope.Token, new CatalogRecord(scope.FolderId, source.Source.Label, CatalogRecordKind.Folder)
         {
-            Properties = new Dictionary<string, object?> { [StateProperty] = JsonSerializer.Serialize(state) }
+            Properties = new SkyCD.SDK.Properties.PropertiesCollection
+            {
+                [KnownPropertyKeys.LiveSourceConfiguration] = fields
+            }
         }, token);
     }
 

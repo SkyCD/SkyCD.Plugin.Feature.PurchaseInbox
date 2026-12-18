@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
+using SkyCD.Plugin.Feature.PurchaseInbox.Configuration;
+using SkyCD.SDK.Properties;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Exceptions;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Import;
@@ -27,8 +28,18 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
     private readonly SemaphoreSlim transitions = new(1);
     private readonly List<PurchaseSource> sources = [];
     private readonly Dictionary<string, PurchaseScanTask> workers = [];
-    public const string StateProperty = "skycd.purchase_inbox_state";
-    public string[] SecretPropertiesNames => [StateProperty];
+    public string[] SecretPropertiesNames =>
+    [
+        $"{KnownPropertyKeys.LiveSourceConfiguration}.username",
+        $"{KnownPropertyKeys.LiveSourceConfiguration}.password",
+        $"{KnownPropertyKeys.LiveSourceConfiguration}.accountLabel",
+        $"{KnownPropertyKeys.LiveSourceConfiguration}.options",
+        $"{KnownPropertyKeys.LiveSourceConfiguration}.values",
+        $"{KnownPropertyKeys.LiveSourceConfiguration}.reviews",
+        $"{KnownPropertyKeys.LiveSourceConfiguration}.sellerAliases",
+        $"{KnownPropertyKeys.LiveSourceConfiguration}.senderDomainSellers",
+        $"{KnownPropertyKeys.LiveSourceConfiguration}.sharedSenderDomains",
+    ];
     private readonly Dictionary<string, SourceState> states = [];
     private readonly Dictionary<string, string> drafts = [];
     private readonly SemaphoreSlim persistence = new(1);
@@ -656,7 +667,7 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
             {
                 Path = file is null ? string.Join('/', folders.Append(name)) : null,
                 SourceFilePath = file,
-                Properties = metadata.ToDictionary(property => property.Key, property => (object?)property.Value)
+                Properties = new SkyCD.SDK.Properties.PropertiesCollection(metadata.ToDictionary(property => property.Key, property => (object?)property.Value))
             };
     }
     public Task<string?> RevealAsync(string reference, CancellationToken token = default)

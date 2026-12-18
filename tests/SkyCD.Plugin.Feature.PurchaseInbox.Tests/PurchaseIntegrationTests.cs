@@ -888,7 +888,7 @@ public sealed class PurchaseIntegrationTests
                 Assert.Equal(folder.Id, record.Id);
                 folders[folder.Id] = folder with
                 {
-                    Properties = record.SourceConfiguration.ToDictionary(entry => entry.Key, entry => Assert.IsType<string>(entry.Value))
+                    Properties = LiveSourceConfiguration.Read(record.Properties).ToDictionary(entry => entry.Key, entry => Assert.IsType<string>(entry.Value))
                 };
                 if (Imports.Count != 0)
                 {

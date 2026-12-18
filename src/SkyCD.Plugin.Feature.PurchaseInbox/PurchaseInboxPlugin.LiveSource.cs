@@ -65,7 +65,7 @@ public sealed partial class PurchaseInboxPlugin
 
     public async Task RegisterAsync(CatalogRecord folder, ICatalogMediaToken token, CancellationToken cancellationToken)
     {
-        var configuration = (PurchaseInboxSourceConfiguration)LiveSourceConfiguration.Parse(folder, ConfigurationModelType);
+        var configuration = (PurchaseInboxSourceConfiguration)LiveSourceConfiguration.Parse(folder.Properties, ConfigurationModelType);
         if (OpenedCatalogPath is not { } path || folder.SourceType != FolderType ||
             folder.Properties.GetValueOrDefault(PhysicalRoot) is not string destination ||
             !Path.IsPathFullyQualified(destination) ||

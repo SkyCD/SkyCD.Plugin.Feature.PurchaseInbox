@@ -78,7 +78,7 @@ public sealed class PurchaseLiveSourceTests
         Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.{PurchaseInboxPlugin.StateProperty}", plugin.SecretPropertiesNames);
 
         var destination = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "purchase-integration"));
-        var properties = new Dictionary<string, object?> { [SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration] = LiveSourceConfiguration.Parse(settings.ToDictionary(entry => entry.Key, entry => (object?)entry.Value), typeof(PurchaseInboxSourceConfiguration)) };
+        var properties = new Dictionary<string, object?> { [SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration] = new PurchaseInboxSourceConfiguration { State = settings[PurchaseInboxPlugin.StateProperty] } };
         properties["skycd.live_source_root"] = destination;
         var folder = new CatalogRecord("registered-folder", "Receipts", CatalogRecordKind.Folder)
         {

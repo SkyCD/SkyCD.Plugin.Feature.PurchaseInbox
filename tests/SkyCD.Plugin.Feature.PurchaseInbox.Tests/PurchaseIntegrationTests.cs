@@ -810,7 +810,7 @@ public sealed class PurchaseIntegrationTests
                 }
 
                 var token = new ScopedToken(path, folder.Id);
-                var properties = new Dictionary<string, object?> { [SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration] = LiveSourceConfiguration.Parse(folder.Properties.ToDictionary(entry => entry.Key, entry => (object?)entry.Value), typeof(PurchaseInboxSourceConfiguration)) };
+                var properties = new Dictionary<string, object?> { [SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration] = new PurchaseInboxSourceConfiguration { State = folder.Properties[PurchaseInboxPlugin.StateProperty] } };
                 properties["skycd.live_source_root"] = folder.Destination;
                 tokens.Add(token);
                 try
@@ -889,7 +889,7 @@ public sealed class PurchaseIntegrationTests
                 Assert.Equal(folder.Id, record.Id);
                 folders[folder.Id] = folder with
                 {
-                    Properties = LiveSourceConfiguration.Read(record.Properties[SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration]).ToDictionary(entry => entry.Key, entry => Assert.IsType<string>(entry.Value))
+                    Properties = Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(record.Properties[SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration]).ToDictionary(entry => entry.Key, entry => Assert.IsType<string>(entry.Value))
                 };
                 if (Imports.Count != 0)
                 {

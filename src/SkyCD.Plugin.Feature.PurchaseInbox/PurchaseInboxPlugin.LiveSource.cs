@@ -65,10 +65,10 @@ public sealed partial class PurchaseInboxPlugin
 
     public async Task RegisterAsync(CatalogRecord folder, ICatalogMediaToken token, CancellationToken cancellationToken)
     {
-        if (OpenedCatalogPath is not { } path || folder.SourceType != FolderType ||
+        var configuration = folder.Properties.GetValue<PurchaseInboxSourceConfiguration>(KnownPropertyKeys.LiveSourceConfiguration);
+        if (OpenedCatalogPath is not { } path || folder.SourceType != FolderType || configuration is null ||
             folder.Properties.GetValueOrDefault(PhysicalRoot) is not string destination ||
             !Path.IsPathFullyQualified(destination) ||
-            folder.Properties.GetValueOrDefault(KnownPropertyKeys.LiveSourceConfiguration) is not PurchaseInboxSourceConfiguration configuration ||
             configuration.State is not string serialized ||
             JsonSerializer.Deserialize<SourceState>(serialized) is not { } state)
         {

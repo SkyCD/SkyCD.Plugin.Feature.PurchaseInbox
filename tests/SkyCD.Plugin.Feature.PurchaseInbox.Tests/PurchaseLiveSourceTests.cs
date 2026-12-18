@@ -1,3 +1,4 @@
+using SkyCD.Plugin.Feature.PurchaseInbox.Configuration;
 using SkyCD.SDK.Capabilities.FileFormats;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Exceptions;
@@ -77,7 +78,7 @@ public sealed class PurchaseLiveSourceTests
         Assert.Contains(PurchaseInboxPlugin.StateProperty, plugin.SecretPropertiesNames);
 
         var destination = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "purchase-integration"));
-        var properties = new Dictionary<string, object?> { [SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration] = settings.ToDictionary(entry => entry.Key, entry => (object?)entry.Value) };
+        var properties = new Dictionary<string, object?> { [SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration] = LiveSourceConfiguration.Parse(settings.ToDictionary(entry => entry.Key, entry => (object?)entry.Value), typeof(PurchaseInboxSourceConfiguration)) };
         properties["skycd.live_source_root"] = destination;
         var folder = new CatalogRecord("registered-folder", "Receipts", CatalogRecordKind.Folder)
         {

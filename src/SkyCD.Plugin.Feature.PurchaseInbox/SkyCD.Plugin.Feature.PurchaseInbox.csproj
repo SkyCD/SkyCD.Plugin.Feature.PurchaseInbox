@@ -34,7 +34,7 @@
       </TfmSpecificPackageFile>
     </ItemGroup>
   </Target>
-    <ItemGroup>
-        <None Include="../../third-party-licenses/**" Pack="true" PackagePath="third-party-licenses/" />
-    </ItemGroup>
+  <ItemGroup>
+    <None Include="../../third-party-licenses/**" Pack="true" PackagePath="third-party-licenses/" />
+  </ItemGroup>
 </Project>

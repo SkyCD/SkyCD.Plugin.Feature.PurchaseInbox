@@ -75,7 +75,7 @@ public sealed class PurchaseLiveSourceTests
             new ScanOptions { Folders = ["INBOX"] }, "test-app-password", CancellationToken.None);
         Assert.Empty(plugin.Snapshot());
         Assert.Empty(catalog.Writes);
-        Assert.Contains(PurchaseInboxPlugin.StateProperty, plugin.SecretPropertiesNames);
+        Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.{PurchaseInboxPlugin.StateProperty}", plugin.SecretPropertiesNames);
 
         var destination = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "purchase-integration"));
         var properties = new Dictionary<string, object?> { [SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration] = LiveSourceConfiguration.Parse(settings.ToDictionary(entry => entry.Key, entry => (object?)entry.Value), typeof(PurchaseInboxSourceConfiguration)) };

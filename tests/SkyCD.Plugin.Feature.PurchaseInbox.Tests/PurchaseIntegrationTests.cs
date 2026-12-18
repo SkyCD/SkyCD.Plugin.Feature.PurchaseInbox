@@ -228,7 +228,7 @@ public sealed class PurchaseIntegrationTests
     public void PublicConstructorRequiresOnlyScopedServices()
     {
         var constructor = Assert.Single(typeof(PurchaseInboxPlugin).GetConstructors());
-        Assert.Contains(PurchaseInboxPlugin.StateProperty, new PurchaseInboxPlugin(new Host(), new Host()).SecretPropertiesNames);
+        Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.{PurchaseInboxPlugin.StateProperty}", new PurchaseInboxPlugin(new Host(), new Host()).SecretPropertiesNames);
         Assert.True(typeof(IHasSecretProperties).IsAssignableFrom(typeof(PurchaseInboxPlugin)));
         Assert.Equal(new[] { typeof(ICatalogService), typeof(IFileFormatService), typeof(ITranslationService) },
             constructor.GetParameters().Select(parameter => parameter.ParameterType));

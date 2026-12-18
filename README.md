@@ -96,6 +96,12 @@ The plugin adds one page under **Options → Plugins**:
 - Invoice text is extracted by a separate worker process that needs an installed compatible
   .NET runtime; it runs with a timeout and a memory limit.
 
+## License
+
+[0BSD](LICENSE). Bundled dependencies retain their own licenses:
+
+- [PdfPig](third-party-licenses/PdfPig) (Apache-2.0)
+
 ## Contributing
 
 - Report bugs and request features through [GitHub Issues](https://github.com/SkyCD/SkyCD.Plugin.Feature.PurchaseInbox/issues).

@@ -190,7 +190,7 @@ public sealed partial class PurchaseInboxPlugin
         using var repository = liveCatalogService.GetCatalogRepository();
         await repository.UpsertAsync(scope.Token, new CatalogRecord(scope.FolderId, source.Source.Label, CatalogRecordKind.Folder)
         {
-            Properties = new Dictionary<string, object?>
+            Properties = new SkyCD.SDK.Properties.PropertiesCollection
             {
                 [KnownPropertyKeys.LiveSourceConfiguration] = new Dictionary<string, object?> { [StateProperty] = JsonSerializer.Serialize(state) }
             }

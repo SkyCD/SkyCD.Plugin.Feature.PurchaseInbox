@@ -84,7 +84,7 @@ public sealed class PurchaseLiveSourceTests
         {
             ParentId = "parent",
             SourceType = folderType,
-            Properties = properties
+            Properties = new SkyCD.SDK.Properties.PropertiesCollection(properties)
         };
         var token = new TestToken();
         await source.RegisterAsync(folder, token, CancellationToken.None);

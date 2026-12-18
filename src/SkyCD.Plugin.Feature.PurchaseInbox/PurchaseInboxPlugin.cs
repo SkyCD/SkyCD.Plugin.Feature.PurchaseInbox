@@ -658,7 +658,7 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
             {
                 Path = file is null ? string.Join('/', folders.Append(name)) : null,
                 SourceFilePath = file,
-                Properties = metadata.ToDictionary(property => property.Key, property => (object?)property.Value)
+                Properties = new SkyCD.SDK.Properties.PropertiesCollection(metadata.ToDictionary(property => property.Key, property => (object?)property.Value))
             };
     }
     public Task<string?> RevealAsync(string reference, CancellationToken token = default)

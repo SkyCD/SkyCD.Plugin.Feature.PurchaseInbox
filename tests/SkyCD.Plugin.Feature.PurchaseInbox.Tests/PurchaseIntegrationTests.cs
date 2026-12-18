@@ -819,7 +819,7 @@ public sealed class PurchaseIntegrationTests
                     {
                         ParentId = folder.ParentId,
                         SourceType = Assert.Single(plugin.SupportedFolderTypes),
-                        Properties = properties
+                        Properties = new SkyCD.SDK.Properties.PropertiesCollection(properties)
                     };
                     await plugin.RegisterAsync(record, token, CancellationToken.None);
                     tasks.Add(token, await Task.WhenAll(plugin.CreateBackgroundTasks(record, token)

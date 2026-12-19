@@ -36,16 +36,16 @@
       },
       "SkyCD.UI.Components": {
         "type": "Direct",
-        "requested": "[0.1.0-alpha.16, 0.1.0-alpha.16]",
-        "resolved": "0.1.0-alpha.16",
-        "contentHash": "83H3BV0aU/FrV/xMswHHQMP6l1U6z029fTK8r26EyROAsnVCV+gW/5JycSXFjOph4kusTUjd14KVNSohYKyHhg==",
+        "requested": "[0.2.1, 0.2.1]",
+        "resolved": "0.2.1",
+        "contentHash": "1/R7xeqYxkLpMz7tHW3JnZhSElrL6xucoJch8QC/hd8VkzTE26xwohnlMddskZEjBybseoAkJX4Y6byW5OExQg==",
         "dependencies": {
           "Avalonia": "12.1.6",
           "Avalonia.Skia": "12.1.6",
           "IconPacks.Avalonia.Core": "2.0.0",
           "IconPacks.Avalonia.Lucide": "2.0.0",
-          "SkyCD.Lookup.Twemoji": "0.1.0",
-          "SkyCD.UI.Imaging": "0.1.2",
+          "SkyCD.Lookup.Twemoji": "0.1.3",
+          "SkyCD.UI.Imaging": "0.1.3",
           "SkyCD.UI.Sounds": "[0.1.0]"
         }
       },
@@ -183,16 +183,16 @@
       },
       "SkyCD.Lookup.Twemoji": {
         "type": "Transitive",
-        "resolved": "0.1.0",
-        "contentHash": "7VLu6DOqSc2AE8OmNLaEGCWRQ9BnqR9nwNwzgSNN3y0mIsSvO/Nc26zepPLAGU27Mn8im/Ngr+j4VhWWlgu2jQ==",
+        "resolved": "0.1.3",
+        "contentHash": "2zlW/rJI2kmsFtwOrUuo0t3uOig59mIxVmxC6pjOZXzq3QOi0T189nrrM4of8Tw75leARKEdhf+KBwPi01QKbw==",
         "dependencies": {
           "IconifyBundle.Twemoji": "0.3.1"
         }
       },
       "SkyCD.UI.Imaging": {
         "type": "Transitive",
-        "resolved": "0.1.2",
-        "contentHash": "ZcfMxz0RtwQ6qlXeLBTU7GxVAXK+GrcSUOCyoUSL9/B2OPhW7lG1azgTRQzFMcJJoQ1vnbJBcJ1Ur1AoMotGzA==",
+        "resolved": "0.1.3",
+        "contentHash": "qU+CktVUl3ioqm+RJw1n8OiXTAq6ckgKaiBbhHgGxplN4toU72XzzBFig0SIFx5aemR0bfBcM9wS08YiYrD+Pg==",
         "dependencies": {
           "Avalonia": "12.1.6",
           "Avalonia.Skia": "12.1.6",

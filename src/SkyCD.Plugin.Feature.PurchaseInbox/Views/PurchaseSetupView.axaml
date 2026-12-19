@@ -18,7 +18,7 @@
             <TextBlock Text="IMAP hostname" TextWrapping="Wrap" />
             <TextBox x:Name="Host" AutomationProperties.Name="IMAP hostname" />
             <TextBlock Text="Port" TextWrapping="Wrap" />
-            <inputs:SkyNumericUpDown x:Name="Port" Minimum="1" Maximum="65535" Value="993" AutomationProperties.Name="Port" />
+            <inputs:NumericUpDownControl x:Name="Port" Minimum="1" Maximum="65535" Value="993" AutomationProperties.Name="Port" />
             <ComboBox x:Name="Tls" AutomationProperties.Name="TLS mode" />
             <TextBlock Text="Username" TextWrapping="Wrap" />
             <TextBox x:Name="Username" AutomationProperties.Name="Username" />

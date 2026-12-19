@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using SkyCD.SDK.Collections;
+using SkyCD.SDK.Models;
 using System.Text;
 using SkyCD.Plugin.Feature.PurchaseInbox.Configuration;
 using SkyCD.SDK.Properties;
@@ -58,7 +60,7 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
     private readonly Func<IMailTransport>? transportFactory;
     private readonly ITranslationService? translations;
 
-    public PurchaseInboxPlugin(ICatalogService catalogService, IFileFormatService fileFormats, ITranslationService? translations = null)
+    public PurchaseInboxPlugin(ICatalogCollection catalogService, IFileFormatService fileFormats, ITranslationService? translations = null)
         : this(catalogService, fileFormats, null, null, translations)
     {
     }
@@ -66,7 +68,7 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
     private static string DefaultCheckpointRoot => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SkyCD", "PurchaseInbox", "checkpoints");
 
-    internal PurchaseInboxPlugin(ICatalogService catalogService, IFileFormatService fileFormats, Func<IMailTransport>? transportFactory,
+    internal PurchaseInboxPlugin(ICatalogCollection catalogService, IFileFormatService fileFormats, Func<IMailTransport>? transportFactory,
         string? checkpointDirectory, ITranslationService? translations = null)
     {
         ArgumentNullException.ThrowIfNull(catalogService);
@@ -617,7 +619,7 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
             ["skycd.protected_finding"] = key,
             ["skycd.message_fingerprint"] = finding.Provenance.Fingerprint
         };
-        var records = new List<CatalogRecord> { Record("purchase:" + finding.PurchaseId, "Purchase details", properties) };
+        var records = new List<CatalogItem> { Record("purchase:" + finding.PurchaseId, "Purchase details", properties) };
         for (var i = 0; i < finding.Links.Count; i++)
         {
             var link = finding.Links[i];
@@ -656,14 +658,14 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
             records.Add(Record("document:" + document.Hash, document.Classification.Type + ".pdf", properties, file));
         }
         var scope = GetLiveScope(source.CatalogPath, source.Source.SourceId, token);
-        using var repository = liveCatalogService.GetCatalogRepository();
+        using var repository = liveCatalogService.Active;
         foreach (var record in records)
         {
-            await repository.UpsertAsync(scope.Token, record, token);
+            await repository.Items.UpsertAsync(scope.Token, record, token);
         }
 
-        CatalogRecord Record(string id, string name, IReadOnlyDictionary<string, string> metadata, string? file = null) =>
-            new(id, name, CatalogRecordKind.File)
+        CatalogItem Record(string id, string name, IReadOnlyDictionary<string, string> metadata, string? file = null) =>
+            new(id, name, CatalogItemKind.File)
             {
                 Path = file is null ? string.Join('/', folders.Append(name)) : null,
                 SourceFilePath = file,

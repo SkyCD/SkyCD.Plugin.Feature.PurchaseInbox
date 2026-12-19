@@ -1,4 +1,7 @@
+using System.Linq;
 using SkyCD.Plugin.Feature.PurchaseInbox.Configuration;
+using SkyCD.SDK.Collections;
+using SkyCD.SDK.Models;
 using SkyCD.SDK.Capabilities.FileFormats;
 using System.Reflection;
 using System.Text;
@@ -231,7 +234,7 @@ public sealed class PurchaseIntegrationTests
         var constructor = Assert.Single(typeof(PurchaseInboxPlugin).GetConstructors());
         Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.password", new PurchaseInboxPlugin(new Host(), new Host()).SecretPropertiesNames);
         Assert.True(typeof(IHasSecretProperties).IsAssignableFrom(typeof(PurchaseInboxPlugin)));
-        Assert.Equal(new[] { typeof(ICatalogService), typeof(IFileFormatService), typeof(ITranslationService) },
+        Assert.Equal(new[] { typeof(ICatalogCollection), typeof(IFileFormatService), typeof(ITranslationService) },
             constructor.GetParameters().Select(parameter => parameter.ParameterType));
     }
 
@@ -754,11 +757,21 @@ public sealed class PurchaseIntegrationTests
 
     private sealed record ScopedToken(string CatalogPath, string SourceId) : ICatalogMediaToken;
 
-    private sealed class Host : ICatalogService, ICatalogRepository, IFileFormatService
+    private sealed class Host : ICatalogCollection, ICatalog, ICatalogItemsCollection, IFileFormatService
     {
         public string Id => "test";
-        public ICatalogRepository GetCatalogRepository(string? catalogId = null) => this;
-        public ICatalogRepository CreateTemporaryCatalogRepository() => throw new NotSupportedException();
+        public ICatalog Active => this;
+        public ICatalog CreateTemporary() => throw new NotSupportedException();
+        public ICatalogItemsCollection Items => this;
+        public SkyCD.SDK.Properties.PropertiesCollection Properties { get; } = new();
+        public Task SaveAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        ICatalog? ICatalogQueryableCollection<ICatalog>.FindById(string id) => id == Id ? this : null;
+        Type IQueryable.ElementType => typeof(CatalogItem);
+        System.Linq.Expressions.Expression IQueryable.Expression => QueryDocuments().Expression;
+        IQueryProvider IQueryable.Provider => QueryDocuments().Provider;
+        IEnumerator<ICatalog> IEnumerable<ICatalog>.GetEnumerator() => ((IEnumerable<ICatalog>)new ICatalog[] { this }).GetEnumerator();
+        IEnumerator<CatalogItem> IEnumerable<CatalogItem>.GetEnumerator() => QueryDocuments().GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => QueryDocuments().GetEnumerator();
         public void Dispose() { }
 
         public string? CurrentCatalogFilePath => OpenedCatalogPath;
@@ -811,7 +824,7 @@ public sealed class PurchaseIntegrationTests
                 tokens.Add(token);
                 try
                 {
-                    var record = new CatalogRecord(folder.Id, folder.Label, CatalogRecordKind.Folder)
+                    var record = new CatalogItem(folder.Id, folder.Label, CatalogItemKind.Folder)
                     {
                         ParentId = folder.ParentId,
                         SourceType = Assert.Single(plugin.SupportedFolderTypes),
@@ -867,7 +880,7 @@ public sealed class PurchaseIntegrationTests
             await RegisterAsync(plugin);
         }
 
-        public Task UpsertAsync(ICatalogMediaToken token, CatalogRecord record, CancellationToken cancellationToken = default)
+        public Task UpsertAsync(ICatalogMediaToken token, CatalogItem record, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var scope = Assert.IsType<ScopedToken>(token);
@@ -880,7 +893,7 @@ public sealed class PurchaseIntegrationTests
                 throw new InvalidOperationException("Locked catalog");
             }
 
-            if (record.Kind == CatalogRecordKind.Folder)
+            if (record.Kind == CatalogItemKind.Folder)
             {
                 Assert.Equal(folder.Id, record.Id);
                 var configuration = JsonNode.Parse(folder.ConfigurationJson)!.AsObject();
@@ -918,12 +931,12 @@ public sealed class PurchaseIntegrationTests
             return Task.CompletedTask;
         }
 
-        public System.Linq.IQueryable<CatalogRecord> QueryDocuments() => throw new System.NotSupportedException();
+        public System.Linq.IQueryable<CatalogItem> QueryDocuments() => throw new System.NotSupportedException();
 
-        public IAsyncEnumerable<CatalogRecord> ReadDocumentsAsync(CancellationToken cancellationToken = default) =>
+        public IAsyncEnumerable<CatalogItem> GetAll(CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task ReplaceDocumentsAsync(IAsyncEnumerable<CatalogRecord> documents, CancellationToken cancellationToken = default) =>
+        public Task ReplaceAsync(IAsyncEnumerable<CatalogItem> documents, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public Task DeleteAsync(ICatalogMediaToken token, string sourceRecordId, CancellationToken cancellationToken = default) =>

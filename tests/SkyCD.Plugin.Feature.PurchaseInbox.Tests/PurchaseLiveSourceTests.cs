@@ -1,4 +1,7 @@
+using System.Linq;
 using System.Text.Json;
+using SkyCD.SDK.Collections;
+using SkyCD.SDK.Models;
 using System.Text.Json.Nodes;
 using SkyCD.Plugin.Feature.PurchaseInbox.Configuration;
 using SkyCD.SDK.Capabilities.FileFormats;
@@ -92,7 +95,7 @@ public sealed class PurchaseLiveSourceTests
         var destination = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "purchase-integration"));
         var properties = new Dictionary<string, object?> { [SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration] = configuration };
         properties["skycd.live_source_root"] = destination;
-        var folder = new CatalogRecord("registered-folder", "Receipts", CatalogRecordKind.Folder)
+        var folder = new CatalogItem("registered-folder", "Receipts", CatalogItemKind.Folder)
         {
             ParentId = "parent",
             SourceType = folderType,
@@ -113,7 +116,7 @@ public sealed class PurchaseLiveSourceTests
         var (writtenToken, writtenFolder) = Assert.Single(catalog.Writes);
         Assert.Same(token, writtenToken);
         Assert.Equal(folder.Id, writtenFolder.Id);
-        Assert.Equal(CatalogRecordKind.Folder, writtenFolder.Kind);
+        Assert.Equal(CatalogItemKind.Folder, writtenFolder.Kind);
         Assert.Single(writtenFolder.Properties);
 
         await source.UnregisterAsync(token, CancellationToken.None);
@@ -135,11 +138,21 @@ public sealed class PurchaseLiveSourceTests
 
     private sealed class TestToken : ICatalogMediaToken;
 
-    private sealed class TestCatalog : ICatalogService, ICatalogRepository, IFileFormatService
+    private sealed class TestCatalog : ICatalogCollection, ICatalog, ICatalogItemsCollection, IFileFormatService
     {
         public string Id => "test";
-        public ICatalogRepository GetCatalogRepository(string? catalogId = null) => this;
-        public ICatalogRepository CreateTemporaryCatalogRepository() => throw new NotSupportedException();
+        public ICatalog Active => this;
+        public ICatalog CreateTemporary() => throw new NotSupportedException();
+        public ICatalogItemsCollection Items => this;
+        public SkyCD.SDK.Properties.PropertiesCollection Properties { get; } = new();
+        public Task SaveAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        ICatalog? ICatalogQueryableCollection<ICatalog>.FindById(string id) => id == Id ? this : null;
+        Type IQueryable.ElementType => typeof(CatalogItem);
+        System.Linq.Expressions.Expression IQueryable.Expression => QueryDocuments().Expression;
+        IQueryProvider IQueryable.Provider => QueryDocuments().Provider;
+        IEnumerator<ICatalog> IEnumerable<ICatalog>.GetEnumerator() => ((IEnumerable<ICatalog>)new ICatalog[] { this }).GetEnumerator();
+        IEnumerator<CatalogItem> IEnumerable<CatalogItem>.GetEnumerator() => QueryDocuments().GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => QueryDocuments().GetEnumerator();
         public void Dispose() { }
 
         public string? CurrentCatalogFilePath => OpenedCatalogPath;
@@ -152,17 +165,17 @@ public sealed class PurchaseLiveSourceTests
         public IFileWriter GetWriter(string formatId) => throw new NotSupportedException();
 
         public string OpenedCatalogPath => "purchase-test.catalog";
-        public List<(ICatalogMediaToken Token, CatalogRecord Record)> Writes { get; } = [];
+        public List<(ICatalogMediaToken Token, CatalogItem Record)> Writes { get; } = [];
 
-        public System.Linq.IQueryable<CatalogRecord> QueryDocuments() => throw new System.NotSupportedException();
+        public System.Linq.IQueryable<CatalogItem> QueryDocuments() => throw new System.NotSupportedException();
 
-        public IAsyncEnumerable<CatalogRecord> ReadDocumentsAsync(CancellationToken cancellationToken) =>
+        public IAsyncEnumerable<CatalogItem> GetAll(CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task ReplaceDocumentsAsync(IAsyncEnumerable<CatalogRecord> documents, CancellationToken cancellationToken) =>
+        public Task ReplaceAsync(IAsyncEnumerable<CatalogItem> documents, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task UpsertAsync(ICatalogMediaToken token, CatalogRecord record, CancellationToken cancellationToken)
+        public Task UpsertAsync(ICatalogMediaToken token, CatalogItem record, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Writes.Add((token, record));

@@ -283,8 +283,8 @@
       },
       "SkyCD.SDK": {
         "type": "Transitive",
-        "resolved": "3.0.0-alpha.93",
-        "contentHash": "/nP8UfDEXP6nstOb6bfjRdHXiqsrqYdZlhqE0WycPLiTX51R5qCs70+G0ZKjdaK2ebNzmnmiAOQxHwolX8MqkA=="
+        "resolved": "3.0.0-alpha.95",
+        "contentHash": "JRxw8vLy5wsn42BtrIvaMhJi9+ZHKyCPPsly+y5jO5KwBWVe42KnZ6haIhBiLCb3DuUmJWW1vosVUhaCOTLwJQ=="
       },
       "SkyCD.UI.Components": {
         "type": "Transitive",
@@ -454,7 +454,7 @@
           "AngleSharp": "[1.11.1, )",
           "Avalonia": "[12.1.6, )",
           "MailKit": "[5.0.0, )",
-          "SkyCD.SDK": "[3.0.0-alpha.93, 3.0.0-alpha.93]"
+          "SkyCD.SDK": "[3.0.0-alpha.95, 3.0.0-alpha.95]"
         }
       },
       "skycd.plugin.feature.purchaseinbox.core": {

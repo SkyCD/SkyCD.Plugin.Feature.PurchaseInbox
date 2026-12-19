@@ -1,4 +1,6 @@
 using SkyCD.SDK.Properties;
+using SkyCD.SDK.Collections;
+using SkyCD.SDK.Models;
 using SkyCD.Plugin.Feature.PurchaseInbox.Configuration;
 using SkyCD.Plugin.Feature.PurchaseInbox.Import;
 using SkyCD.SDK.Plugins;
@@ -18,7 +20,7 @@ public sealed partial class PurchaseInboxPlugin
 {
     private const string FolderType = "purchase-inbox.imap";
     private const string PhysicalRoot = "skycd.live_source_root";
-    private readonly ICatalogService liveCatalogService;
+    private readonly ICatalogCollection liveCatalogService;
     private readonly IFileFormatService fileFormats;
     private readonly Dictionary<string, (string FolderId, ICatalogMediaToken Token, string Destination)> liveScopes = [];
 
@@ -66,7 +68,7 @@ public sealed partial class PurchaseInboxPlugin
             });
     }
 
-    public async Task RegisterAsync(CatalogRecord folder, ICatalogMediaToken token, CancellationToken cancellationToken)
+    public async Task RegisterAsync(CatalogItem folder, ICatalogMediaToken token, CancellationToken cancellationToken)
     {
         var configuration = folder.Properties.GetValue<PurchaseInboxSourceConfiguration>(KnownPropertyKeys.LiveSourceConfiguration);
         if (OpenedCatalogPath is not { } path || folder.SourceType != FolderType || configuration is null ||
@@ -145,7 +147,7 @@ public sealed partial class PurchaseInboxPlugin
         SourcesChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public IReadOnlyList<IBackgroundTask> CreateBackgroundTasks(CatalogRecord folder, ICatalogMediaToken token)
+    public IReadOnlyList<IBackgroundTask> CreateBackgroundTasks(CatalogItem folder, ICatalogMediaToken token)
     {
         lock (gate)
         {
@@ -243,8 +245,8 @@ public sealed partial class PurchaseInboxPlugin
                 JsonValueKind.Number => field.Value.GetInt64(),
                 _ => field.Value
             });
-        using var repository = liveCatalogService.GetCatalogRepository();
-        await repository.UpsertAsync(scope.Token, new CatalogRecord(scope.FolderId, source.Source.Label, CatalogRecordKind.Folder)
+        using var repository = liveCatalogService.Active;
+        await repository.Items.UpsertAsync(scope.Token, new CatalogItem(scope.FolderId, source.Source.Label, CatalogItemKind.Folder)
         {
             Properties = new SkyCD.SDK.Properties.PropertiesCollection
             {

@@ -1,3 +1,4 @@
+using SkyCD.SDK.Properties;
 using System.Linq;
 using SkyCD.Plugin.Feature.PurchaseInbox.Configuration;
 using SkyCD.SDK.Collections;
@@ -756,7 +757,7 @@ public sealed class PurchaseIntegrationTests
     private sealed record ImportedRecord(string Id, IReadOnlyList<string> FolderSegments, string Name, string? FilePath,
         IReadOnlyDictionary<string, object?> Properties);
 
-    private sealed record ScopedToken(string CatalogPath, string SourceId) : ICatalogMediaToken;
+    private sealed record TestRegistration(string CatalogPath, string SourceId);
 
     private sealed class Host : ICatalogCollection, ICatalog, ICatalogItemsCollection, IFileFormatService
     {
@@ -764,6 +765,7 @@ public sealed class PurchaseIntegrationTests
         public ICatalog Active => this;
         public ICatalog CreateTemporary() => throw new NotSupportedException();
         public ICatalogItemsCollection Items => this;
+
         public SkyCD.SDK.Properties.PropertiesCollection Properties { get; } = new();
         public Task SaveAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
         event EventHandler<ICatalog>? IQueryableCollection<ICatalog, string>.Changed { add { } remove { } }
@@ -786,11 +788,10 @@ public sealed class PurchaseIntegrationTests
         public IFileReader GetReader(string fileName) => throw new NotSupportedException();
         public IFileWriter GetWriter(string formatId) => throw new NotSupportedException();
 
-        private readonly Dictionary<PurchaseInboxPlugin, List<ScopedToken>> registrations = [];
-        private readonly Dictionary<ScopedToken, IReadOnlyList<IBackgroundTask>> backgroundTasks = new(ReferenceEqualityComparer.Instance);
-        private readonly Dictionary<ScopedToken, IAsyncDisposable[]> tasks = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<PurchaseInboxPlugin, List<TestRegistration>> registrations = [];
+        private readonly Dictionary<TestRegistration, IReadOnlyList<IBackgroundTask>> backgroundTasks = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<TestRegistration, IAsyncDisposable[]> tasks = new(ReferenceEqualityComparer.Instance);
         public bool AutoStartTasks { get; set; }
-        private readonly HashSet<ScopedToken> tokens = new(ReferenceEqualityComparer.Instance);
         public string? CatalogPath { get; set; } = "synthetic.catalog";
         public string? OpenedCatalogPath => CatalogPath;
         public Dictionary<string, Dictionary<string, TestFolder>> Folders { get; } = [];
@@ -823,10 +824,9 @@ public sealed class PurchaseIntegrationTests
                     continue;
                 }
 
-                var token = new ScopedToken(path, folder.Id);
+                var token = new TestRegistration(path, folder.Id);
                 var properties = new Dictionary<string, object?> { [SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration] = JsonSerializer.Deserialize<PurchaseInboxSourceConfiguration>(folder.ConfigurationJson, JsonSerializerOptions.Web) };
                 properties["skycd.live_source_root"] = folder.Destination;
-                tokens.Add(token);
                 try
                 {
                     var record = new CatalogItem(folder.Id, folder.Label, CatalogItemKind.Folder)
@@ -835,8 +835,8 @@ public sealed class PurchaseIntegrationTests
                         SourceType = Assert.Single(plugin.SupportedFolderTypes),
                         Properties = new SkyCD.SDK.Properties.PropertiesCollection(properties)
                     };
-                    await plugin.RegisterAsync(record, token, CancellationToken.None);
-                    backgroundTasks.Add(token, plugin.CreateBackgroundTasks(record, token));
+                    await plugin.RegisterAsync(record, CancellationToken.None);
+                    backgroundTasks.Add(token, plugin.CreateBackgroundTasks(record));
                     registered.Add(token);
                     if (AutoStartTasks)
                     {
@@ -845,7 +845,6 @@ public sealed class PurchaseIntegrationTests
                 }
                 catch
                 {
-                    tokens.Remove(token);
                     throw;
                 }
             }
@@ -859,8 +858,7 @@ public sealed class PurchaseIntegrationTests
                 {
                     await StopTasksAsync(token);
                     backgroundTasks.Remove(token);
-                    tokens.Remove(token);
-                    await plugin.UnregisterAsync(token, CancellationToken.None);
+                    await plugin.UnregisterAsync(token.SourceId, CancellationToken.None);
                 }
             }
         }
@@ -887,7 +885,7 @@ public sealed class PurchaseIntegrationTests
             }
         }
 
-        private async Task StopTasksAsync(ScopedToken token)
+        private async Task StopTasksAsync(TestRegistration token)
         {
             if (!tasks.Remove(token, out var attached)) return;
             foreach (var registration in attached)
@@ -913,14 +911,12 @@ public sealed class PurchaseIntegrationTests
             await RegisterAsync(plugin);
         }
 
-        public Task UpsertAsync(ICatalogMediaToken token, CatalogItem record, CancellationToken cancellationToken = default)
+        public Task UpsertAsync(CatalogItem record, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var scope = Assert.IsType<ScopedToken>(token);
-            Assert.Contains(scope, tokens);
-            Assert.Equal(CatalogPath, scope.CatalogPath);
-            var folders = Folders[scope.CatalogPath];
-            var folder = folders[scope.SourceId];
+            var path = CatalogPath ?? throw new InvalidOperationException("No open catalog");
+            var folders = Folders[path];
+            var folder = folders[record.Kind == CatalogItemKind.Folder ? record.Id : record.ParentId!];
             if (Locked)
             {
                 throw new InvalidOperationException("Locked catalog");
@@ -945,22 +941,22 @@ public sealed class PurchaseIntegrationTests
                 return Task.CompletedTask;
             }
 
-            if (record.Id.StartsWith("purchase:", StringComparison.Ordinal))
+            if (record.Properties.GetValue<string>(KnownPropertyKeys.LiveSourceRecordId)!.StartsWith("purchase:", StringComparison.Ordinal))
             {
                 if (Imports.Count + 1 == FailImportAt)
                 {
                     throw new InvalidOperationException("Synthetic import failure");
                 }
 
-                Imports.Add(new ImportBatch(scope.CatalogPath, scope.SourceId, folder.ParentId, []));
+                Imports.Add(new ImportBatch(path, folder.Id, folder.ParentId, []));
             }
 
             var batch = Imports.Last();
-            Assert.Equal(scope.SourceId, batch.SourceId);
+            Assert.Equal(folder.Id, batch.SourceId);
             var segments = record.SourceFilePath is { } file
                 ? Path.GetRelativePath(folder.Destination, file).Split(Path.DirectorySeparatorChar)
                 : record.Path!.Split('/');
-            batch.Records.Add(new ImportedRecord(record.Id, segments[..^1], record.Name, record.SourceFilePath, record.Properties));
+            batch.Records.Add(new ImportedRecord(record.Properties.GetValue<string>(KnownPropertyKeys.LiveSourceRecordId) ?? record.Id, segments[..^1], record.Name, record.SourceFilePath, record.Properties));
             return Task.CompletedTask;
         }
 
@@ -972,7 +968,7 @@ public sealed class PurchaseIntegrationTests
         public Task ReplaceAsync(IAsyncEnumerable<CatalogItem> documents, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task DeleteAsync(ICatalogMediaToken token, string sourceRecordId, CancellationToken cancellationToken = default) =>
+        public Task<bool> DeleteAsync(string sourceRecordId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }
 }

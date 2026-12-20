@@ -111,6 +111,27 @@
         "resolved": "4.3.1",
         "contentHash": "A8UtcghHQlWxPJhJF5bsfEYO7068JHGTuJ7tzyyMjd5fE/N/xY1cVOUhzuLLFwMOCJVnM4mqSQc93W9fGfZ1kA=="
       },
+      "GirCore.Gio-2.0": {
+        "type": "Transitive",
+        "resolved": "0.8.1",
+        "contentHash": "/Ddc3QqosowxKBdNx2bYGjfkwpCvn0bJg2v1XPfR/IE6fDEsAw7zPEhLMJKeFPehl6Dlm2no/SKh/QXoJCYkTQ==",
+        "dependencies": {
+          "GirCore.GObject-2.0": "0.8.1"
+        }
+      },
+      "GirCore.GLib-2.0": {
+        "type": "Transitive",
+        "resolved": "0.8.1",
+        "contentHash": "WKEIITNPAYuqIic4zXUm021bJFnWCPqt5IW7mqGTlvJBZ+C6VJZukRt0hDSplQifbpEYzlCgxeinyqyyMtVbEA=="
+      },
+      "GirCore.GObject-2.0": {
+        "type": "Transitive",
+        "resolved": "0.8.1",
+        "contentHash": "fu6jkSGTzV8v+kRRLfDnTnfzJ1K+/EoMc55u0OSsfV5tleZY3VJAjyf5MnMmY5SBn1Mj0DE712YMPoQDR3G7RA==",
+        "dependencies": {
+          "GirCore.GLib-2.0": "0.8.1"
+        }
+      },
       "HarfBuzzSharp": {
         "type": "Transitive",
         "resolved": "8.3.1.3",
@@ -268,6 +289,14 @@
         "resolved": "3.119.4",
         "contentHash": "XOpbx/4CReO2wYsq2s6rbvdauc6dntG4Zv499sHGTJ87bwZaFXszFkwql3+FIZMc8kUPeaj3Mx2ezIJmo8a1Kg=="
       },
+      "SkyCD.IO.FileSystem": {
+        "type": "Transitive",
+        "resolved": "1.4.0",
+        "contentHash": "rfsDyJUfwpjYhWqoYyPvF5E5MZve3UgkpkMp9OELxEICUmlCyKMcapbGS9ty3BBOuMW8heVb9sL6cX6CZm/fyQ==",
+        "dependencies": {
+          "GirCore.Gio-2.0": "[0.8.1]"
+        }
+      },
       "SkyCD.Lookup.Twemoji": {
         "type": "Transitive",
         "resolved": "0.1.3",
@@ -283,8 +312,11 @@
       },
       "SkyCD.SDK": {
         "type": "Transitive",
-        "resolved": "3.0.0-alpha.103",
-        "contentHash": "/CgnEYqEWIyIZfY58a8ch7yAvrl2f6Cifk1RJoNFDYOvc35JF3OiHpyegQaZMwdsMocSl2cvVyx7APlB8WtsFA=="
+        "resolved": "3.0.0-alpha.116",
+        "contentHash": "lYhvsQKqS6r4K0tc1JrRN5r2ZzguhgYgCtajMJaDNszPD8HZj8D056uNsLBIDHggf/jiW4lio6l1y7WMhM7/eg==",
+        "dependencies": {
+          "SkyCD.IO.FileSystem": "[1.4.0, 2.0.0)"
+        }
       },
       "SkyCD.UI.Components": {
         "type": "Transitive",
@@ -454,7 +486,7 @@
           "AngleSharp": "[1.11.1, )",
           "Avalonia": "[12.1.6, )",
           "MailKit": "[5.0.0, )",
-          "SkyCD.SDK": "[3.0.0-alpha.103, 3.0.0-alpha.103]"
+          "SkyCD.SDK": "[3.0.0-alpha.116, 3.0.0-alpha.116]"
         }
       },
       "skycd.plugin.feature.purchaseinbox.core": {

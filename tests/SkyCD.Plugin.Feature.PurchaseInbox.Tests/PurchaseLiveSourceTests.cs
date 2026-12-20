@@ -101,8 +101,7 @@ public sealed class PurchaseLiveSourceTests
             SourceType = folderType,
             Properties = new SkyCD.SDK.Properties.PropertiesCollection(properties)
         };
-        var token = new TestToken();
-        await source.RegisterAsync(folder, token, CancellationToken.None);
+        await source.RegisterAsync(folder, CancellationToken.None);
         var registered = Assert.Single(plugin.Snapshot());
         Assert.Equal(destination, registered.Source.DestinationFolder);
         Assert.Equal("Receipts", registered.Source.Label);
@@ -113,13 +112,12 @@ public sealed class PurchaseLiveSourceTests
         Assert.Empty(catalog.Writes);
 
         await plugin.PauseAsync(registered.Source.SourceId, true);
-        var (writtenToken, writtenFolder) = Assert.Single(catalog.Writes);
-        Assert.Same(token, writtenToken);
+        var writtenFolder = Assert.Single(catalog.Writes);
         Assert.Equal(folder.Id, writtenFolder.Id);
         Assert.Equal(CatalogItemKind.Folder, writtenFolder.Kind);
         Assert.Single(writtenFolder.Properties);
 
-        await source.UnregisterAsync(token, CancellationToken.None);
+        await source.UnregisterAsync(folder.Id, CancellationToken.None);
         Assert.Empty(plugin.Snapshot());
         Assert.Single(catalog.Writes);
     }
@@ -136,7 +134,6 @@ public sealed class PurchaseLiveSourceTests
         return json.ToJsonString(JsonSerializerOptions.Web);
     }
 
-    private sealed class TestToken : ICatalogMediaToken;
 
     private sealed class TestCatalog : ICatalogCollection, ICatalog, ICatalogItemsCollection, IFileFormatService
     {
@@ -144,6 +141,7 @@ public sealed class PurchaseLiveSourceTests
         public ICatalog Active => this;
         public ICatalog CreateTemporary() => throw new NotSupportedException();
         public ICatalogItemsCollection Items => this;
+
         public SkyCD.SDK.Properties.PropertiesCollection Properties { get; } = new();
         public Task SaveAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
         event EventHandler<ICatalog>? IQueryableCollection<ICatalog, string>.Changed { add { } remove { } }
@@ -167,7 +165,7 @@ public sealed class PurchaseLiveSourceTests
         public IFileWriter GetWriter(string formatId) => throw new NotSupportedException();
 
         public string OpenedCatalogPath => "purchase-test.catalog";
-        public List<(ICatalogMediaToken Token, CatalogItem Record)> Writes { get; } = [];
+        public List<CatalogItem> Writes { get; } = [];
 
         public System.Linq.IQueryable<CatalogItem> QueryDocuments() => throw new System.NotSupportedException();
 
@@ -177,14 +175,14 @@ public sealed class PurchaseLiveSourceTests
         public Task ReplaceAsync(IAsyncEnumerable<CatalogItem> documents, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task UpsertAsync(ICatalogMediaToken token, CatalogItem record, CancellationToken cancellationToken)
+        public Task UpsertAsync(CatalogItem record, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Writes.Add((token, record));
+            Writes.Add(record);
             return Task.CompletedTask;
         }
 
-        public Task DeleteAsync(ICatalogMediaToken token, string sourceRecordId, CancellationToken cancellationToken) =>
+        public Task<bool> DeleteAsync(string sourceRecordId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }
 }

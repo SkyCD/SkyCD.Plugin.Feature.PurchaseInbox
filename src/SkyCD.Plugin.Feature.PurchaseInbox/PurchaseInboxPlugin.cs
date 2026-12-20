@@ -660,7 +660,18 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
         using var repository = liveCatalogService.Active;
         foreach (var record in records)
         {
-            await repository.Items.UpsertAsync(scope.Token, record, token);
+            const string pluginId = "SkyCD.Plugin.Feature.PurchaseInbox";
+            var folderId = scope.FolderId;
+            var identity = $"4:live{pluginId.Length}:{pluginId}{folderId.Length}:{folderId}{record.Id.Length}:{record.Id}";
+            await repository.Items.UpsertAsync(record with
+            {
+                Id = "source-" + Hash(identity),
+                ParentId = folderId,
+                Properties = new SkyCD.SDK.Properties.PropertiesCollection(record.Properties)
+                {
+                    [KnownPropertyKeys.LiveSourceRecordId] = record.Id
+                }
+            }, token);
         }
 
         CatalogItem Record(string id, string name, IReadOnlyDictionary<string, string> metadata, string? file = null) =>

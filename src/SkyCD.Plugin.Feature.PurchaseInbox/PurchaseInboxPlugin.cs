@@ -24,7 +24,7 @@ namespace SkyCD.Plugin.Feature.PurchaseInbox;
 
 public sealed partial class PurchaseInboxPlugin : ILiveSource,
     IHasSecretProperties,
-    IActivatablePluginCapability, IPluginConfigurationCapability
+    IPluginConfigurationCapability
 {
     private readonly object gate = new();
     private readonly SemaphoreSlim transitions = new(1);
@@ -55,7 +55,6 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
     }
     private CancellationTokenSource lifetime = new();
     private string? catalog;
-    private bool active;
     private readonly string checkpointRoot;
     private readonly Func<IMailTransport>? transportFactory;
     private readonly ITranslationService? translations;
@@ -122,18 +121,6 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
         }
         finally { persistence.Release(); }
     }
-    public async Task ActivateAsync(CancellationToken cancellationToken = default)
-    {
-        lock (gate) { active = true; }
-        await SynchronizeAsync(cancellationToken);
-    }
-
-    public async Task DeactivateAsync(CancellationToken cancellationToken = default)
-    {
-        lock (gate) { active = false; lifetime.Cancel(); drafts.Clear(); }
-        await SynchronizeAsync(cancellationToken);
-    }
-
     private async Task SynchronizeAsync(CancellationToken token)
     {
         await transitions.WaitAsync(token);
@@ -155,12 +142,9 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
             {
                 lifetime.Dispose();
                 lifetime = new();
-                if (active)
+                foreach (var task in workers.Values)
                 {
-                    foreach (var task in workers.Values)
-                    {
-                        task.RequestScan(lifetime.Token);
-                    }
+                    task.RequestScan();
                 }
             }
         }
@@ -172,7 +156,7 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
         CancellationTokenSource run;
         lock (gate)
         {
-            if (!active || catalog is null || OpenedCatalogPath != catalog ||
+            if (catalog is null || OpenedCatalogPath != catalog ||
                 !sources.Any(source => source.Source.SourceId == sourceId && !source.Paused && !source.DestinationNeedsConfirmation))
             {
                 return;

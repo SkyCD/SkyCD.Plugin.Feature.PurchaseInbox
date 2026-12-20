@@ -20,6 +20,7 @@ using SkyCD.SDK.Capabilities.Catalog;
 using SkyCD.SDK.Capabilities.Sources;
 using SkyCD.SDK.Capabilities;
 using SkyCD.SDK.Services;
+using SkyCD.SDK.Plugins;
 using SkyCD.SDK.Localization;
 using SkyCD.UI.Styles;
 using Xunit;
@@ -94,9 +95,9 @@ public sealed class PurchaseIntegrationTests
     {
         using var fixture = new Fixture();
         var source = await fixture.AddAsync();
-        await fixture.Plugin.ActivateAsync();
+        await fixture.Host.StartTasksAsync(fixture.Plugin);
         await fixture.Host.Imported.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        await fixture.Plugin.DeactivateAsync();
+        await fixture.Host.StopTasksAsync(fixture.Plugin);
         var batch = Assert.Single(fixture.Host.Imports);
         Assert.Equal("synthetic.catalog", batch.CatalogPath);
         Assert.Equal("parent", batch.CatalogParentId);
@@ -119,12 +120,12 @@ public sealed class PurchaseIntegrationTests
         Assert.Contains("bearer-secret", await fixture.Plugin.RevealAsync(protectedLink));
         var fresh = new PurchaseInboxPlugin(fixture.Host, fixture.Host);
         await fixture.Host.RegisterAsync(fresh);
-        await fresh.ActivateAsync();
+        await fixture.Host.StartTasksAsync(fresh);
         Assert.Empty(fresh.Snapshot().Select(source => source.Source));
         Assert.Empty(fresh.Accounts());
         Assert.Single(fresh.ReviewKeys());
         Assert.Contains("bearer-secret", await fresh.RevealAsync(protectedLink));
-        await fresh.DeactivateAsync();
+        await fixture.Host.StopTasksAsync(fresh);
     }
 
     [Fact]
@@ -132,9 +133,9 @@ public sealed class PurchaseIntegrationTests
     {
         using var fixture = new Fixture();
         await fixture.AddAsync();
-        await fixture.Plugin.ActivateAsync();
+        await fixture.Host.StartTasksAsync(fixture.Plugin);
         await fixture.Host.Imported.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        await fixture.Plugin.DeactivateAsync();
+        await fixture.Host.StopTasksAsync(fixture.Plugin);
         var original = Assert.Single(fixture.Host.Imports);
         var key = Assert.Single(fixture.Plugin.ReviewKeys());
         var item = (await fixture.Plugin.GetReviewAsync(key))!;
@@ -159,7 +160,7 @@ public sealed class PurchaseIntegrationTests
         await fresh.DecideAsync(key, (await fresh.GetReviewAsync(key))!);
         Assert.Equal(updated.Records.Select(record => record.Id), fixture.Host.Imports.Last().Records.Select(record => record.Id));
         Assert.All(fixture.Host.Imports.Last().Records, record => Assert.Equal(updated.Records[0].FolderSegments, record.FolderSegments));
-        await fresh.DeactivateAsync();
+        await fixture.Host.StopTasksAsync(fresh);
     }
 
     [Fact]
@@ -167,9 +168,9 @@ public sealed class PurchaseIntegrationTests
     {
         using var fixture = new Fixture();
         var source = await fixture.AddAsync();
-        await fixture.Plugin.ActivateAsync();
+        await fixture.Host.StartTasksAsync(fixture.Plugin);
         await fixture.Host.Imported.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        await fixture.Plugin.DeactivateAsync();
+        await fixture.Host.StopTasksAsync(fixture.Plugin);
         var key = Assert.Single(fixture.Plugin.ReviewKeys());
         var item = (await fixture.Plugin.GetReviewAsync(key))!;
         await fixture.Plugin.DecideAsync(key, item with { Decision = "Dismissed", Seller = "Corrected seller", Product = "Corrected product" });
@@ -177,9 +178,9 @@ public sealed class PurchaseIntegrationTests
         Assert.Equal("Dismissed", restored.Decision); Assert.Equal("Corrected seller", restored.Seller);
         var state = Assert.Single(fixture.Plugin.Snapshot());
         await fixture.Plugin.UpdateAsync(source.SourceId, state.Account, state.Options with { Rescan = true });
-        await fixture.Plugin.ActivateAsync();
+        await fixture.Host.StartTasksAsync(fixture.Plugin);
         await fixture.TransportRead.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        await fixture.Plugin.DeactivateAsync();
+        await fixture.Host.StopTasksAsync(fixture.Plugin);
         Assert.Single(fixture.Host.Imports);
         Assert.Equal("Dismissed", (await fixture.Plugin.GetReviewAsync(key))!.Decision);
     }
@@ -204,13 +205,13 @@ public sealed class PurchaseIntegrationTests
     }
 
     [Fact]
-    public async Task DisableCancelsWorkerBeforeReturning()
+    public async Task LiveSourceRegistrationStartsWorkerAndUnregistrationCancelsIt()
     {
         using var fixture = new Fixture(block: true);
+        fixture.Host.AutoStartTasks = true;
         await fixture.AddAsync();
-        await fixture.Plugin.ActivateAsync();
         await fixture.Connected.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        await fixture.Plugin.DeactivateAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await fixture.Host.UnregisterAsync(fixture.Plugin).WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(fixture.Disposed.Task.IsCompletedSuccessfully);
         Assert.Empty(fixture.Host.Imports);
     }
@@ -219,11 +220,11 @@ public sealed class PurchaseIntegrationTests
     public async Task ClosedCatalogRejectsStaleDraftAndDoesNotImport()
     {
         using var fixture = new Fixture(block: true);
-        await fixture.AddAsync(); await fixture.Plugin.ActivateAsync();
+        await fixture.AddAsync(); await fixture.Host.StartTasksAsync(fixture.Plugin);
         await fixture.Connected.Task.WaitAsync(TimeSpan.FromSeconds(10));
         fixture.Host.CatalogPath = null;
         await fixture.Host.UnregisterAsync(fixture.Plugin);
-        await fixture.Plugin.DeactivateAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await fixture.Host.StopTasksAsync(fixture.Plugin).WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Empty(fixture.Host.Imports);
         await Assert.ThrowsAnyAsync<Exception>(() => fixture.AddAsync());
     }
@@ -261,7 +262,7 @@ public sealed class PurchaseIntegrationTests
         fixture.Host.CatalogPath = "synthetic.catalog";
         await fixture.Host.RegisterAsync(fixture.Plugin);
         Assert.Equal(source.SourceId, Assert.Single(fixture.Plugin.Snapshot().Select(source => source.Source)).SourceId);
-        await fixture.Plugin.DeactivateAsync();
+        await fixture.Host.StopTasksAsync(fixture.Plugin);
     }
 
     [Fact]
@@ -269,9 +270,9 @@ public sealed class PurchaseIntegrationTests
     {
         using var fixture = new Fixture();
         var source = await fixture.AddAsync();
-        await fixture.Plugin.ActivateAsync();
+        await fixture.Host.StartTasksAsync(fixture.Plugin);
         await fixture.Host.Imported.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        await fixture.Plugin.DeactivateAsync();
+        await fixture.Host.StopTasksAsync(fixture.Plugin);
         var key = Assert.Single(fixture.Plugin.ReviewKeys());
         var review = (await fixture.Plugin.GetReviewAsync(key))!;
         await fixture.Plugin.DecideAsync(key, review with { Decision = "Dismissed", Seller = "Corrected seller" });
@@ -300,7 +301,7 @@ public sealed class PurchaseIntegrationTests
         };
         var fresh = new PurchaseInboxPlugin(fixture.Host, fixture.Host);
         await fixture.Host.RegisterAsync(fresh);
-        await fresh.ActivateAsync();
+        await fixture.Host.StartTasksAsync(fresh);
         var restored = Assert.Single(fresh.Snapshot());
         Assert.Equal("moved.catalog", restored.CatalogPath);
         Assert.True(restored.Paused);
@@ -315,7 +316,7 @@ public sealed class PurchaseIntegrationTests
         await Assert.ThrowsAsync<Exceptions.PurchaseInboxException>(() => fresh.DecideAsync(key, approval));
         Assert.Empty(Directory.GetFiles(fixture.Root, "*.pdf", SearchOption.AllDirectories));
         Assert.Single(fixture.Host.Imports);
-        await fresh.DeactivateAsync();
+        await fixture.Host.StopTasksAsync(fresh);
         var destination = Path.Combine(fixture.Root, "confirmed");
         Assert.False(Directory.Exists(destination));
         await fixture.Host.RebindAsync(fresh, source.SourceId, destination);
@@ -386,9 +387,9 @@ public sealed class PurchaseIntegrationTests
     {
         using var fixture = new Fixture();
         var source = await fixture.AddAsync();
-        await fixture.Plugin.ActivateAsync();
+        await fixture.Host.StartTasksAsync(fixture.Plugin);
         await fixture.Host.Imported.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        await fixture.Plugin.DeactivateAsync();
+        await fixture.Host.StopTasksAsync(fixture.Plugin);
         var key = Assert.Single(fixture.Plugin.ReviewKeys());
         var review = (await fixture.Plugin.GetReviewAsync(key))!;
         await fixture.Plugin.DecideAsync(key, review with { Decision = "Dismissed" });
@@ -408,10 +409,10 @@ public sealed class PurchaseIntegrationTests
         };
         try
         {
-            await fresh.ActivateAsync();
+            await fixture.Host.StartTasksAsync(fresh);
             await scanned.Task.WaitAsync(TimeSpan.FromSeconds(10));
         }
-        finally { await fresh.DeactivateAsync(); }
+        finally { await fixture.Host.StopTasksAsync(fresh); }
         Assert.Equal(key, Assert.Single(fresh.ReviewKeys()));
         Assert.Equal("Dismissed", (await fresh.GetReviewAsync(key))!.Decision);
         Assert.Single(fixture.Host.Imports);
@@ -452,10 +453,10 @@ public sealed class PurchaseIntegrationTests
         };
         var fresh = new PurchaseInboxPlugin(fixture.Host, fixture.Host);
         await fixture.Host.RegisterAsync(fresh);
-        await fresh.ActivateAsync();
+        await fixture.Host.StartTasksAsync(fresh);
         Assert.True(Assert.Single(fresh.Snapshot()).DestinationNeedsConfirmation);
         Assert.Empty(fixture.Host.Imports);
-        await fresh.DeactivateAsync();
+        await fixture.Host.StopTasksAsync(fresh);
     }
 
     [Fact]
@@ -784,7 +785,9 @@ public sealed class PurchaseIntegrationTests
         public IFileWriter GetWriter(string formatId) => throw new NotSupportedException();
 
         private readonly Dictionary<PurchaseInboxPlugin, List<ScopedToken>> registrations = [];
+        private readonly Dictionary<ScopedToken, IReadOnlyList<IBackgroundTask>> backgroundTasks = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<ScopedToken, IAsyncDisposable[]> tasks = new(ReferenceEqualityComparer.Instance);
+        public bool AutoStartTasks { get; set; }
         private readonly HashSet<ScopedToken> tokens = new(ReferenceEqualityComparer.Instance);
         public string? CatalogPath { get; set; } = "synthetic.catalog";
         public string? OpenedCatalogPath => CatalogPath;
@@ -831,9 +834,12 @@ public sealed class PurchaseIntegrationTests
                         Properties = new SkyCD.SDK.Properties.PropertiesCollection(properties)
                     };
                     await plugin.RegisterAsync(record, token, CancellationToken.None);
-                    tasks.Add(token, await Task.WhenAll(plugin.CreateBackgroundTasks(record, token)
-                        .Select(task => TestBackgroundTasks.AttachAsync(task))));
+                    backgroundTasks.Add(token, plugin.CreateBackgroundTasks(record, token));
                     registered.Add(token);
+                    if (AutoStartTasks)
+                    {
+                        await StartTasksAsync(plugin);
+                    }
                 }
                 catch
                 {
@@ -849,26 +855,51 @@ public sealed class PurchaseIntegrationTests
             {
                 foreach (var token in registered)
                 {
-                    foreach (var registration in tasks[token])
-                    {
-                        await registration.DisposeAsync();
-                    }
-
-                    tasks.Remove(token);
+                    await StopTasksAsync(token);
+                    backgroundTasks.Remove(token);
                     tokens.Remove(token);
                     await plugin.UnregisterAsync(token, CancellationToken.None);
                 }
             }
         }
 
-        public async Task StopTasksAsync()
+        public async Task StartTasksAsync(PurchaseInboxPlugin plugin)
         {
-            foreach (var registration in tasks.Values.SelectMany(static value => value))
+            if (!registrations.TryGetValue(plugin, out var registered)) return;
+            foreach (var token in registered)
+            {
+                if (!tasks.ContainsKey(token))
+                {
+                    tasks.Add(token, await Task.WhenAll(backgroundTasks[token]
+                        .Select(task => TestBackgroundTasks.AttachAsync(task))));
+                }
+            }
+        }
+
+        public async Task StopTasksAsync(PurchaseInboxPlugin plugin)
+        {
+            if (!registrations.TryGetValue(plugin, out var registered)) return;
+            foreach (var token in registered)
+            {
+                await StopTasksAsync(token);
+            }
+        }
+
+        private async Task StopTasksAsync(ScopedToken token)
+        {
+            if (!tasks.Remove(token, out var attached)) return;
+            foreach (var registration in attached)
             {
                 await registration.DisposeAsync();
             }
+        }
 
-            tasks.Clear();
+        public async Task StopTasksAsync()
+        {
+            foreach (var plugin in registrations.Keys.ToArray())
+            {
+                await UnregisterAsync(plugin);
+            }
         }
 
         public async Task RebindAsync(PurchaseInboxPlugin plugin, string id, string destination)

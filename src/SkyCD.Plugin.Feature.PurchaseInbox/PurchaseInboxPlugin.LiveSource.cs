@@ -159,11 +159,6 @@ public sealed partial class PurchaseInboxPlugin
 
             var worker = new PurchaseScanTask(ct => RunScanAsync(id, ct));
             workers.Add(id, worker);
-            if (active)
-            {
-                worker.RequestScan(lifetime.Token);
-            }
-
             return [worker];
         }
     }

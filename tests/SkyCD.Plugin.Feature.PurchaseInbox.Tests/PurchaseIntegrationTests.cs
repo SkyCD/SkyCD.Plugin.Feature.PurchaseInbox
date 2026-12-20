@@ -235,7 +235,7 @@ public sealed class PurchaseIntegrationTests
         var constructor = Assert.Single(typeof(PurchaseInboxPlugin).GetConstructors());
         Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.password", new PurchaseInboxPlugin(new Host(), new Host()).SecretPropertiesNames);
         Assert.True(typeof(IHasSecretProperties).IsAssignableFrom(typeof(PurchaseInboxPlugin)));
-        Assert.Equal(new[] { typeof(ICatalogCollection), typeof(IFileFormatService), typeof(ITranslationService) },
+        Assert.Equal(new[] { typeof(ICatalogCollection), typeof(IFileFormatService), typeof(ITranslationService), typeof(IUserInterfaceService) },
             constructor.GetParameters().Select(parameter => parameter.ParameterType));
     }
 
@@ -429,7 +429,7 @@ public sealed class PurchaseIntegrationTests
         var saved = await fixture.Plugin.ProtectAccountAsync(account, "private-password", CancellationToken.None);
         Assert.Empty(fixture.Host.Folders);
         Assert.DoesNotContain("private-password", JsonSerializer.Serialize(saved));
-        Assert.ThrowsAny<OperationCanceledException>(() => fixture.Plugin.CreateLiveSettings(
+        Assert.ThrowsAny<OperationCanceledException>(() => fixture.Plugin.CreateLiveConfiguration(
             "synthetic.catalog", null, account, new(), "private-password", cancelled.Token));
         await fixture.Plugin.RemoveSecretAsync(saved.SecretReference, CancellationToken.None);
         Assert.Equal(0, fixture.Plugin.DraftCount);
@@ -709,8 +709,8 @@ public sealed class PurchaseIntegrationTests
             const string catalogPath = "synthetic.catalog";
             var account = new ImapAccount("synthetic-account", "Test account", "imap.example.test", 993,
                 ImapTlsMode.ImplicitTls, "test@example.test");
-            var settings = Plugin.CreateLiveSettings(catalogPath, "parent", account, new(), "synthetic-password", CancellationToken.None);
-            var configurationJson = PurchaseLiveSourceTests.SerializeSettings(settings);
+            var settings = Plugin.CreateLiveConfiguration(catalogPath, "parent", account, new(), "synthetic-password", CancellationToken.None);
+            var configurationJson = JsonSerializer.Serialize(settings, JsonSerializerOptions.Web);
             var id = JsonSerializer.Deserialize<PurchaseInboxSourceConfiguration>(configurationJson, JsonSerializerOptions.Web)!.SourceId!;
             var destination = Path.Combine(Root, "invoices");
             Directory.CreateDirectory(destination);
@@ -766,7 +766,9 @@ public sealed class PurchaseIntegrationTests
         public ICatalogItemsCollection Items => this;
         public SkyCD.SDK.Properties.PropertiesCollection Properties { get; } = new();
         public Task SaveAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        ICatalog? ICatalogQueryableCollection<ICatalog>.FindById(string id) => id == Id ? this : null;
+        event EventHandler<ICatalog>? IQueryableCollection<ICatalog, string>.Changed { add { } remove { } }
+        event EventHandler<CatalogItem>? IQueryableCollection<CatalogItem, string>.Changed { add { } remove { } }
+        ICatalog? IQueryableCollection<ICatalog, string>.FindById(string id) => id == Id ? this : null;
         Type IQueryable.ElementType => typeof(CatalogItem);
         System.Linq.Expressions.Expression IQueryable.Expression => QueryDocuments().Expression;
         IQueryProvider IQueryable.Provider => QueryDocuments().Provider;

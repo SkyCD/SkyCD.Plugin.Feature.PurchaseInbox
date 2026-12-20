@@ -31,41 +31,28 @@ public sealed partial class PurchaseInboxPlugin
 
     public IReadOnlyCollection<string> SupportedFolderTypes { get; } = [FolderType];
 
-    public Task<PluginConfigurationPage?> GetFormFieldsForCreateAsync(string folderType, string? catalogPath,
-        string? catalogParentId, CancellationToken cancellationToken = default)
+    public Task<ILiveSourceConfigurationArea> CreateConfigurationAreaAsync(string folderType, string? catalogPath,
+        string? catalogParentId, ILiveSourceConfigurationModel? initialConfiguration,
+        CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (folderType != FolderType)
-        {
-            return Task.FromResult<PluginConfigurationPage?>(null);
-        }
-
-        var view = new PurchaseSetupView(this, catalogPath, catalogParentId);
-        return Task.FromResult<PluginConfigurationPage?>(new(() => view, view.AcceptAsync, view.Dispose));
+        if (folderType != FolderType) throw new ArgumentOutOfRangeException(nameof(folderType), folderType, "Unsupported source type.");
+        return Task.FromResult<ILiveSourceConfigurationArea>(new PurchaseSetupView(this, catalogPath, catalogParentId,
+            initialConfiguration as PurchaseInboxSourceConfiguration));
     }
 
-    internal IReadOnlyDictionary<string, string?> CreateLiveSettings(string catalogPath, string? parentId,
+    internal PurchaseInboxSourceConfiguration CreateLiveConfiguration(string catalogPath, string? parentId,
         ImapAccount account, ScanOptions options, string password, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (OpenedCatalogPath != catalogPath || string.IsNullOrEmpty(password))
-        {
-            throw new PurchaseInboxException();
-        }
-
+        if (OpenedCatalogPath != catalogPath || string.IsNullOrEmpty(password)) throw new PurchaseInboxException();
         account.Validate();
         options.Validate();
         var id = Guid.NewGuid().ToString("N");
         var source = new PurchaseSource(new(id, "", account.Label),
             catalogPath, parentId, new SavedAccount(account, id), options);
         var state = new SourceState(source, password, [], []);
-        return JsonSerializer.SerializeToElement(ToConfiguration(state), JsonSerializerOptions.Web)
-            .EnumerateObject().ToDictionary(field => field.Name, field => field.Value.ValueKind switch
-            {
-                JsonValueKind.Null => null,
-                JsonValueKind.String => field.Value.GetString(),
-                _ => field.Value.GetRawText()
-            });
+        return ToConfiguration(state);
     }
 
     public async Task RegisterAsync(CatalogItem folder, ICatalogMediaToken token, CancellationToken cancellationToken)

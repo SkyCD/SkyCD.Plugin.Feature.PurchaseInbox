@@ -59,8 +59,8 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
     private readonly Func<IMailTransport>? transportFactory;
     private readonly ITranslationService? translations;
 
-    public PurchaseInboxPlugin(ICatalogCollection catalogService, IFileFormatService fileFormats, ITranslationService? translations = null)
-        : this(catalogService, fileFormats, null, null, translations)
+    public PurchaseInboxPlugin(ICatalogCollection catalogService, IFileFormatService fileFormats, ITranslationService? translations = null, IUserInterfaceService? userInterface = null)
+        : this(catalogService, fileFormats, null, null, translations, userInterface)
     {
     }
 
@@ -68,7 +68,7 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SkyCD", "PurchaseInbox", "checkpoints");
 
     internal PurchaseInboxPlugin(ICatalogCollection catalogService, IFileFormatService fileFormats, Func<IMailTransport>? transportFactory,
-        string? checkpointDirectory, ITranslationService? translations = null)
+        string? checkpointDirectory, ITranslationService? translations = null, IUserInterfaceService? userInterface = null)
     {
         ArgumentNullException.ThrowIfNull(catalogService);
         liveCatalogService = catalogService;
@@ -76,6 +76,7 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
         this.transportFactory = transportFactory;
         this.translations = translations;
         checkpointRoot = checkpointDirectory ?? DefaultCheckpointRoot;
+        ConfigurationPages = new Dictionary<string, IPluginConfigurationPage> { ["purchase-inbox"] = new OptionsPage(this, userInterface) };
     }
 
     internal string ErrorText(string key, string fallback)
@@ -363,13 +364,27 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
         => new PurchaseScanner(new JsonCheckpointStore(checkpointRoot), transportFactory).TestConnectionAsync(account, password, token);
     internal Task<ScanResult> PreviewAsync(string path, ImapAccount account, string password, ScanOptions options, FindingHandler handler, CancellationToken token)
         => new PurchaseScanner(new JsonCheckpointStore(checkpointRoot), transportFactory).PreviewAsync(path, account, password, options, handler, token);
-    public IReadOnlyList<PluginConfigurationDescriptor> Configurations => [new("purchase-inbox", "Purchase Inbox")];
-    public Task<PluginConfigurationPage> CreatePageAsync(PluginConfigurationRequest request, CancellationToken cancellationToken = default)
+    public IReadOnlyDictionary<string, IPluginConfigurationPage> ConfigurationPages { get; }
+    private sealed class OptionsPage(PurchaseInboxPlugin plugin, IUserInterfaceService? userInterface) : IPluginConfigurationPage
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        var view = new PurchaseManagementView(this);
-        return Task.FromResult(new PluginConfigurationPage(() => view,
-            _ => Task.FromResult(new PluginConfigurationResult { Success = true }), view.Dispose));
+        public string Title => "Purchase Inbox";
+        public Task OpenAsync(CancellationToken cancellationToken = default) =>
+            userInterface?.AvailableConfigurationPages.TryGetValue("plugin:SkyCD.Plugin.Feature.PurchaseInbox/purchase-inbox", out var page) == true
+                ? page.OpenAsync(cancellationToken) : Task.CompletedTask;
+        public Task<IPluginConfigurationPageInstance> CreatePageAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<IPluginConfigurationPageInstance>(new Instance(plugin));
+        }
+    }
+    private sealed class Instance(PurchaseInboxPlugin plugin) : IPluginConfigurationPageInstance
+    {
+        private PurchaseManagementView? view;
+        public object Content => view ??= new PurchaseManagementView(plugin);
+        public bool IsChanged => false;
+        public Task<bool> ValidateAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task CommitAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public void Dispose() => view?.Dispose();
     }
     private async Task ReceiveAsync(PurchaseSource source, PurchaseFinding finding, ProtectedFindingSink sink, CancellationToken token)
     {

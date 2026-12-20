@@ -4,57 +4,40 @@ namespace SkyCD.Plugin.Feature.PurchaseInbox.Import;
 
 internal sealed class PurchaseScanTask(Func<CancellationToken, Task> scan) : IBackgroundTask
 {
-    private readonly TaskCompletionSource activated = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly SemaphoreSlim requested = new(0, 1);
     private readonly SemaphoreSlim running = new(1, 1);
-    private Task? requestedScan;
 
     public int RescheduleInterval => 5 * 60;
 
-    public void RequestScan(CancellationToken cancellationToken)
+    public void RequestScan()
     {
-        if (!activated.TrySetResult() && requestedScan is not { IsCompleted: false })
+        if (requested.CurrentCount == 0)
         {
-            requestedScan = Task.Run(() => ScanAsync(cancellationToken));
+            requested.Release();
         }
     }
 
     public async Task WaitForIdleAsync()
     {
-        if (requestedScan is { } pending)
-        {
-            try
-            {
-                await pending;
-            }
-            catch (OperationCanceledException)
-            {
-            }
-            finally
-            {
-                requestedScan = null;
-            }
-        }
-
         await running.WaitAsync();
         running.Release();
     }
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        await activated.Task.WaitAsync(cancellationToken);
-        await ScanAsync(cancellationToken);
-    }
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            await running.WaitAsync(cancellationToken);
+            try
+            {
+                await scan(cancellationToken);
+            }
+            finally
+            {
+                running.Release();
+            }
 
-    private async Task ScanAsync(CancellationToken cancellationToken)
-    {
-        await running.WaitAsync(cancellationToken);
-        try
-        {
-            await scan(cancellationToken);
-        }
-        finally
-        {
-            running.Release();
+            await requested.WaitAsync(TimeSpan.FromSeconds(RescheduleInterval), cancellationToken);
         }
     }
 }

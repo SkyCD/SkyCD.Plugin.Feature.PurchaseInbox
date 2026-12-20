@@ -642,10 +642,9 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
             records.Add(Record("document:" + document.Hash, document.Classification.Type + ".pdf", properties, file));
         }
         var scope = GetLiveScope(source.CatalogPath, source.Source.SourceId, token);
-        using var repository = liveCatalogService.Active;
         foreach (var record in records)
         {
-            await repository.Items.UpsertAsync(scope.Token, record, token);
+            await scope.Token.UpsertAsync(record, token);
         }
 
         CatalogItem Record(string id, string name, IReadOnlyDictionary<string, string> metadata, string? file = null) =>

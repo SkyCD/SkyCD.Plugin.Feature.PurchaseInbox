@@ -101,7 +101,7 @@ public sealed class PurchaseLiveSourceTests
             SourceType = folderType,
             Properties = new SkyCD.SDK.Properties.PropertiesCollection(properties)
         };
-        var token = new TestToken();
+        var token = new TestToken(catalog);
         await source.RegisterAsync(folder, token, CancellationToken.None);
         var registered = Assert.Single(plugin.Snapshot());
         Assert.Equal(destination, registered.Source.DestinationFolder);
@@ -136,7 +136,11 @@ public sealed class PurchaseLiveSourceTests
         return json.ToJsonString(JsonSerializerOptions.Web);
     }
 
-    private sealed class TestToken : ICatalogMediaToken;
+    private sealed class TestToken(TestCatalog catalog) : ILiveSourceWriter
+    {
+        public Task UpsertAsync(CatalogItem record, CancellationToken cancellationToken = default) => catalog.UpsertAsync(this, record, cancellationToken);
+        public Task DeleteAsync(string sourceRecordId, CancellationToken cancellationToken = default) => catalog.DeleteAsync(this, sourceRecordId, cancellationToken);
+    }
 
     private sealed class TestCatalog : ICatalogCollection, ICatalog, ICatalogItemsCollection, IFileFormatService
     {
@@ -165,7 +169,7 @@ public sealed class PurchaseLiveSourceTests
         public IFileWriter GetWriter(string formatId) => throw new NotSupportedException();
 
         public string OpenedCatalogPath => "purchase-test.catalog";
-        public List<(ICatalogMediaToken Token, CatalogItem Record)> Writes { get; } = [];
+        public List<(ILiveSourceWriter Token, CatalogItem Record)> Writes { get; } = [];
 
         public System.Linq.IQueryable<CatalogItem> QueryDocuments() => throw new System.NotSupportedException();
 
@@ -175,14 +179,14 @@ public sealed class PurchaseLiveSourceTests
         public Task ReplaceAsync(IAsyncEnumerable<CatalogItem> documents, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task UpsertAsync(ICatalogMediaToken token, CatalogItem record, CancellationToken cancellationToken)
+        public Task UpsertAsync(ILiveSourceWriter token, CatalogItem record, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Writes.Add((token, record));
             return Task.CompletedTask;
         }
 
-        public Task DeleteAsync(ICatalogMediaToken token, string sourceRecordId, CancellationToken cancellationToken) =>
+        public Task DeleteAsync(ILiveSourceWriter token, string sourceRecordId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }
 }

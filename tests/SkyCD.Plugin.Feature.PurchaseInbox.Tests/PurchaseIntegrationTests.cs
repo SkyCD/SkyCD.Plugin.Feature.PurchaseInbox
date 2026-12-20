@@ -756,7 +756,11 @@ public sealed class PurchaseIntegrationTests
     private sealed record ImportedRecord(string Id, IReadOnlyList<string> FolderSegments, string Name, string? FilePath,
         IReadOnlyDictionary<string, object?> Properties);
 
-    private sealed record ScopedToken(string CatalogPath, string SourceId) : ICatalogMediaToken;
+    private sealed record ScopedToken(string CatalogPath, string SourceId, Host Host) : ILiveSourceWriter
+    {
+        public Task UpsertAsync(CatalogItem record, CancellationToken cancellationToken = default) => Host.UpsertAsync(this, record, cancellationToken);
+        public Task DeleteAsync(string sourceRecordId, CancellationToken cancellationToken = default) => Host.DeleteAsync(this, sourceRecordId, cancellationToken);
+    }
 
     private sealed class Host : ICatalogCollection, ICatalog, ICatalogItemsCollection, IFileFormatService
     {
@@ -821,7 +825,7 @@ public sealed class PurchaseIntegrationTests
                     continue;
                 }
 
-                var token = new ScopedToken(path, folder.Id);
+                var token = new ScopedToken(path, folder.Id, this);
                 var properties = new Dictionary<string, object?> { [SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration] = JsonSerializer.Deserialize<PurchaseInboxSourceConfiguration>(folder.ConfigurationJson, JsonSerializerOptions.Web) };
                 properties["skycd.live_source_root"] = folder.Destination;
                 tokens.Add(token);
@@ -911,7 +915,7 @@ public sealed class PurchaseIntegrationTests
             await RegisterAsync(plugin);
         }
 
-        public Task UpsertAsync(ICatalogMediaToken token, CatalogItem record, CancellationToken cancellationToken = default)
+        public Task UpsertAsync(ILiveSourceWriter token, CatalogItem record, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var scope = Assert.IsType<ScopedToken>(token);
@@ -970,7 +974,7 @@ public sealed class PurchaseIntegrationTests
         public Task ReplaceAsync(IAsyncEnumerable<CatalogItem> documents, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task DeleteAsync(ICatalogMediaToken token, string sourceRecordId, CancellationToken cancellationToken = default) =>
+        public Task DeleteAsync(ILiveSourceWriter token, string sourceRecordId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }
 }

@@ -22,7 +22,7 @@ public sealed partial class PurchaseInboxPlugin
     private const string PhysicalRoot = "skycd.live_source_root";
     private readonly ICatalogCollection liveCatalogService;
     private readonly IFileFormatService fileFormats;
-    private readonly Dictionary<string, (string FolderId, ICatalogMediaToken Token, string Destination)> liveScopes = [];
+    private readonly Dictionary<string, (string FolderId, ILiveSourceWriter Token, string Destination)> liveScopes = [];
 
     private string? OpenedCatalogPath => fileFormats.CurrentCatalogFilePath;
 
@@ -68,7 +68,7 @@ public sealed partial class PurchaseInboxPlugin
             });
     }
 
-    public async Task RegisterAsync(CatalogItem folder, ICatalogMediaToken token, CancellationToken cancellationToken)
+    public async Task RegisterAsync(CatalogItem folder, ILiveSourceWriter token, CancellationToken cancellationToken)
     {
         var configuration = folder.Properties.GetValue<PurchaseInboxSourceConfiguration>(KnownPropertyKeys.LiveSourceConfiguration);
         if (OpenedCatalogPath is not { } path || folder.SourceType != FolderType || configuration is null ||
@@ -147,7 +147,7 @@ public sealed partial class PurchaseInboxPlugin
         SourcesChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public IReadOnlyList<IBackgroundTask> CreateBackgroundTasks(CatalogItem folder, ICatalogMediaToken token)
+    public IReadOnlyList<IBackgroundTask> CreateBackgroundTasks(CatalogItem folder, ILiveSourceWriter token)
     {
         lock (gate)
         {
@@ -163,7 +163,7 @@ public sealed partial class PurchaseInboxPlugin
         }
     }
 
-    public async Task UnregisterAsync(ICatalogMediaToken token, CancellationToken cancellationToken)
+    public async Task UnregisterAsync(ILiveSourceWriter token, CancellationToken cancellationToken)
     {
         PurchaseScanTask? worker;
         lock (gate)
@@ -240,8 +240,7 @@ public sealed partial class PurchaseInboxPlugin
                 JsonValueKind.Number => field.Value.GetInt64(),
                 _ => field.Value
             });
-        using var repository = liveCatalogService.Active;
-        await repository.Items.UpsertAsync(scope.Token, new CatalogItem(scope.FolderId, source.Source.Label, CatalogItemKind.Folder)
+        await scope.Token.UpsertAsync(new CatalogItem(scope.FolderId, source.Source.Label, CatalogItemKind.Folder)
         {
             Properties = new SkyCD.SDK.Properties.PropertiesCollection
             {
@@ -250,7 +249,7 @@ public sealed partial class PurchaseInboxPlugin
         }, token);
     }
 
-    private (string FolderId, ICatalogMediaToken Token, string Destination) GetLiveScope(string path, string id, CancellationToken token)
+    private (string FolderId, ILiveSourceWriter Token, string Destination) GetLiveScope(string path, string id, CancellationToken token)
     {
         lock (gate)
         {

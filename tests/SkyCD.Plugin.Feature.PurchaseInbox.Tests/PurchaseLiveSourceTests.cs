@@ -76,7 +76,7 @@ public sealed class PurchaseLiveSourceTests
         var folderType = Assert.Single(source.SupportedFolderTypes);
         var account = new ImapAccount("test", "Purchases", "imap.example.test", 993,
             ImapTlsMode.ImplicitTls, "purchases@example.test");
-        var settings = plugin.CreateLiveSettings(catalog.OpenedCatalogPath, "parent", account,
+        var settings = plugin.CreateLiveConfiguration(catalog.OpenedCatalogPath, "parent", account,
             new ScanOptions { Folders = ["INBOX"] }, "test-app-password", CancellationToken.None);
         Assert.Empty(plugin.Snapshot());
         Assert.Empty(catalog.Writes);
@@ -84,11 +84,11 @@ public sealed class PurchaseLiveSourceTests
         Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.password", plugin.SecretPropertiesNames);
         Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.values", plugin.SecretPropertiesNames);
         Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.reviews", plugin.SecretPropertiesNames);
-        Assert.Equal("imap.example.test", settings["host"]);
-        Assert.Equal("993", settings["port"]);
-        Assert.Equal("purchases@example.test", settings["username"]);
-        Assert.Equal("test-app-password", settings["password"]);
-        var configuration = JsonSerializer.Deserialize<PurchaseInboxSourceConfiguration>(SerializeSettings(settings), JsonSerializerOptions.Web)!;
+        Assert.Equal("imap.example.test", settings.Host);
+        Assert.Equal(993, settings.Port);
+        Assert.Equal("purchases@example.test", settings.Username);
+        Assert.Equal("test-app-password", settings.Password);
+        var configuration = settings;
         Assert.Equal(ImapTlsMode.ImplicitTls, configuration.TlsMode);
         Assert.Equal(new[] { "INBOX" }, configuration.Options.Folders);
 
@@ -146,7 +146,9 @@ public sealed class PurchaseLiveSourceTests
         public ICatalogItemsCollection Items => this;
         public SkyCD.SDK.Properties.PropertiesCollection Properties { get; } = new();
         public Task SaveAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        ICatalog? ICatalogQueryableCollection<ICatalog>.FindById(string id) => id == Id ? this : null;
+        event EventHandler<ICatalog>? IQueryableCollection<ICatalog, string>.Changed { add { } remove { } }
+        event EventHandler<CatalogItem>? IQueryableCollection<CatalogItem, string>.Changed { add { } remove { } }
+        ICatalog? IQueryableCollection<ICatalog, string>.FindById(string id) => id == Id ? this : null;
         Type IQueryable.ElementType => typeof(CatalogItem);
         System.Linq.Expressions.Expression IQueryable.Expression => QueryDocuments().Expression;
         IQueryProvider IQueryable.Provider => QueryDocuments().Provider;

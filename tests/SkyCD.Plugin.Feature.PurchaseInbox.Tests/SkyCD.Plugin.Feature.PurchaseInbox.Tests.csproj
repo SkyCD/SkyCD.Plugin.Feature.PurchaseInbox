@@ -14,5 +14,6 @@
     <PackageReference Include="Avalonia.Headless" Version="12.1.6" />
     <ProjectReference Include="../../src/SkyCD.Plugin.Feature.PurchaseInbox/SkyCD.Plugin.Feature.PurchaseInbox.csproj" />
     <ProjectReference Include="../../src/SkyCD.Plugin.Feature.PurchaseInbox.Core/SkyCD.Plugin.Feature.PurchaseInbox.Core.csproj" />
+    <PackageReference Include="SkyCD.Testing" Version="[3.0.0-alpha.9]" />
   </ItemGroup>
 </Project>

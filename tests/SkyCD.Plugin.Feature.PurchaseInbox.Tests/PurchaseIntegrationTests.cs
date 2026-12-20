@@ -235,7 +235,7 @@ public sealed class PurchaseIntegrationTests
         var constructor = Assert.Single(typeof(PurchaseInboxPlugin).GetConstructors());
         Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.password", new PurchaseInboxPlugin(new Host(), new Host()).SecretPropertiesNames);
         Assert.True(typeof(IHasSecretProperties).IsAssignableFrom(typeof(PurchaseInboxPlugin)));
-        Assert.Equal(new[] { typeof(ICatalogCollection), typeof(IFileFormatService), typeof(ITranslationService) },
+        Assert.Equal(new[] { typeof(ICatalogCollection), typeof(IFileFormatService), typeof(ITranslationService), typeof(IUserInterfaceService) },
             constructor.GetParameters().Select(parameter => parameter.ParameterType));
     }
 
@@ -429,7 +429,7 @@ public sealed class PurchaseIntegrationTests
         var saved = await fixture.Plugin.ProtectAccountAsync(account, "private-password", CancellationToken.None);
         Assert.Empty(fixture.Host.Folders);
         Assert.DoesNotContain("private-password", JsonSerializer.Serialize(saved));
-        Assert.ThrowsAny<OperationCanceledException>(() => fixture.Plugin.CreateLiveSettings(
+        Assert.ThrowsAny<OperationCanceledException>(() => fixture.Plugin.CreateLiveConfiguration(
             "synthetic.catalog", null, account, new(), "private-password", cancelled.Token));
         await fixture.Plugin.RemoveSecretAsync(saved.SecretReference, CancellationToken.None);
         Assert.Equal(0, fixture.Plugin.DraftCount);
@@ -709,8 +709,8 @@ public sealed class PurchaseIntegrationTests
             const string catalogPath = "synthetic.catalog";
             var account = new ImapAccount("synthetic-account", "Test account", "imap.example.test", 993,
                 ImapTlsMode.ImplicitTls, "test@example.test");
-            var settings = Plugin.CreateLiveSettings(catalogPath, "parent", account, new(), "synthetic-password", CancellationToken.None);
-            var configurationJson = PurchaseLiveSourceTests.SerializeSettings(settings);
+            var settings = Plugin.CreateLiveConfiguration(catalogPath, "parent", account, new(), "synthetic-password", CancellationToken.None);
+            var configurationJson = JsonSerializer.Serialize(settings, JsonSerializerOptions.Web);
             var id = JsonSerializer.Deserialize<PurchaseInboxSourceConfiguration>(configurationJson, JsonSerializerOptions.Web)!.SourceId!;
             var destination = Path.Combine(Root, "invoices");
             Directory.CreateDirectory(destination);
@@ -756,11 +756,7 @@ public sealed class PurchaseIntegrationTests
     private sealed record ImportedRecord(string Id, IReadOnlyList<string> FolderSegments, string Name, string? FilePath,
         IReadOnlyDictionary<string, object?> Properties);
 
-    private sealed record ScopedToken(string CatalogPath, string SourceId, Host Host) : ILiveSourceWriter
-    {
-        public Task UpsertAsync(CatalogItem record, CancellationToken cancellationToken = default) => Host.UpsertAsync(this, record, cancellationToken);
-        public Task DeleteAsync(string sourceRecordId, CancellationToken cancellationToken = default) => Host.DeleteAsync(this, sourceRecordId, cancellationToken);
-    }
+    private sealed record TestRegistration(string CatalogPath, string SourceId);
 
     private sealed class Host : ICatalogCollection, ICatalog, ICatalogItemsCollection, IFileFormatService
     {
@@ -770,7 +766,9 @@ public sealed class PurchaseIntegrationTests
         public ICatalogItemsCollection Items => this;
         public SkyCD.SDK.Properties.PropertiesCollection Properties { get; } = new();
         public Task SaveAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        ICatalog? ICatalogQueryableCollection<ICatalog>.FindById(string id) => id == Id ? this : null;
+        event EventHandler<ICatalog>? IQueryableCollection<ICatalog, string>.Changed { add { } remove { } }
+        event EventHandler<CatalogItem>? IQueryableCollection<CatalogItem, string>.Changed { add { } remove { } }
+        ICatalog? IQueryableCollection<ICatalog, string>.FindById(string id) => id == Id ? this : null;
         Type IQueryable.ElementType => typeof(CatalogItem);
         System.Linq.Expressions.Expression IQueryable.Expression => QueryDocuments().Expression;
         IQueryProvider IQueryable.Provider => QueryDocuments().Provider;
@@ -788,11 +786,10 @@ public sealed class PurchaseIntegrationTests
         public IFileReader GetReader(string fileName) => throw new NotSupportedException();
         public IFileWriter GetWriter(string formatId) => throw new NotSupportedException();
 
-        private readonly Dictionary<PurchaseInboxPlugin, List<ScopedToken>> registrations = [];
-        private readonly Dictionary<ScopedToken, IReadOnlyList<IBackgroundTask>> backgroundTasks = new(ReferenceEqualityComparer.Instance);
-        private readonly Dictionary<ScopedToken, IAsyncDisposable[]> tasks = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<PurchaseInboxPlugin, List<TestRegistration>> registrations = [];
+        private readonly Dictionary<TestRegistration, IReadOnlyList<IBackgroundTask>> backgroundTasks = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<TestRegistration, IAsyncDisposable[]> tasks = new(ReferenceEqualityComparer.Instance);
         public bool AutoStartTasks { get; set; }
-        private readonly HashSet<ScopedToken> tokens = new(ReferenceEqualityComparer.Instance);
         public string? CatalogPath { get; set; } = "synthetic.catalog";
         public string? OpenedCatalogPath => CatalogPath;
         public Dictionary<string, Dictionary<string, TestFolder>> Folders { get; } = [];
@@ -825,10 +822,9 @@ public sealed class PurchaseIntegrationTests
                     continue;
                 }
 
-                var token = new ScopedToken(path, folder.Id, this);
+                var token = new TestRegistration(path, folder.Id);
                 var properties = new Dictionary<string, object?> { [SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration] = JsonSerializer.Deserialize<PurchaseInboxSourceConfiguration>(folder.ConfigurationJson, JsonSerializerOptions.Web) };
                 properties["skycd.live_source_root"] = folder.Destination;
-                tokens.Add(token);
                 try
                 {
                     var record = new CatalogItem(folder.Id, folder.Label, CatalogItemKind.Folder)
@@ -837,8 +833,8 @@ public sealed class PurchaseIntegrationTests
                         SourceType = Assert.Single(plugin.SupportedFolderTypes),
                         Properties = new SkyCD.SDK.Properties.PropertiesCollection(properties)
                     };
-                    await plugin.RegisterAsync(record, token, CancellationToken.None);
-                    backgroundTasks.Add(token, plugin.CreateBackgroundTasks(record, token));
+                    await plugin.RegisterAsync(record, CancellationToken.None);
+                    backgroundTasks.Add(token, plugin.CreateBackgroundTasks(record));
                     registered.Add(token);
                     if (AutoStartTasks)
                     {
@@ -847,7 +843,6 @@ public sealed class PurchaseIntegrationTests
                 }
                 catch
                 {
-                    tokens.Remove(token);
                     throw;
                 }
             }
@@ -861,8 +856,7 @@ public sealed class PurchaseIntegrationTests
                 {
                     await StopTasksAsync(token);
                     backgroundTasks.Remove(token);
-                    tokens.Remove(token);
-                    await plugin.UnregisterAsync(token, CancellationToken.None);
+                    await plugin.UnregisterAsync(token.SourceId, CancellationToken.None);
                 }
             }
         }
@@ -889,7 +883,7 @@ public sealed class PurchaseIntegrationTests
             }
         }
 
-        private async Task StopTasksAsync(ScopedToken token)
+        private async Task StopTasksAsync(TestRegistration token)
         {
             if (!tasks.Remove(token, out var attached)) return;
             foreach (var registration in attached)
@@ -915,14 +909,12 @@ public sealed class PurchaseIntegrationTests
             await RegisterAsync(plugin);
         }
 
-        public Task UpsertAsync(ILiveSourceWriter token, CatalogItem record, CancellationToken cancellationToken = default)
+        public Task UpsertAsync(CatalogItem record, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var scope = Assert.IsType<ScopedToken>(token);
-            Assert.Contains(scope, tokens);
-            Assert.Equal(CatalogPath, scope.CatalogPath);
-            var folders = Folders[scope.CatalogPath];
-            var folder = folders[scope.SourceId];
+            var path = CatalogPath ?? throw new InvalidOperationException("No open catalog");
+            var folders = Folders[path];
+            var folder = folders[record.Kind == CatalogItemKind.Folder ? record.Id : record.ParentId!];
             if (Locked)
             {
                 throw new InvalidOperationException("Locked catalog");
@@ -947,22 +939,22 @@ public sealed class PurchaseIntegrationTests
                 return Task.CompletedTask;
             }
 
-            if (record.Id.StartsWith("purchase:", StringComparison.Ordinal))
+            if (record.SourceRecordId!.StartsWith("purchase:", StringComparison.Ordinal))
             {
                 if (Imports.Count + 1 == FailImportAt)
                 {
                     throw new InvalidOperationException("Synthetic import failure");
                 }
 
-                Imports.Add(new ImportBatch(scope.CatalogPath, scope.SourceId, folder.ParentId, []));
+                Imports.Add(new ImportBatch(path, folder.Id, folder.ParentId, []));
             }
 
             var batch = Imports.Last();
-            Assert.Equal(scope.SourceId, batch.SourceId);
+            Assert.Equal(folder.Id, batch.SourceId);
             var segments = record.SourceFilePath is { } file
                 ? Path.GetRelativePath(folder.Destination, file).Split(Path.DirectorySeparatorChar)
                 : record.Path!.Split('/');
-            batch.Records.Add(new ImportedRecord(record.Id, segments[..^1], record.Name, record.SourceFilePath, record.Properties));
+            batch.Records.Add(new ImportedRecord(record.SourceRecordId ?? record.Id, segments[..^1], record.Name, record.SourceFilePath, record.Properties));
             return Task.CompletedTask;
         }
 
@@ -974,7 +966,7 @@ public sealed class PurchaseIntegrationTests
         public Task ReplaceAsync(IAsyncEnumerable<CatalogItem> documents, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task DeleteAsync(ILiveSourceWriter token, string sourceRecordId, CancellationToken cancellationToken = default) =>
+        public Task<bool> DeleteAsync(string sourceRecordId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }
 }

@@ -22,7 +22,7 @@ public sealed partial class PurchaseInboxPlugin
     private const string PhysicalRoot = "skycd.live_source_root";
     private readonly ICatalogCollection liveCatalogService;
     private readonly IFileFormatService fileFormats;
-    private readonly Dictionary<string, (string FolderId, ILiveSourceWriter Token, string Destination)> liveScopes = [];
+    private readonly Dictionary<string, (string FolderId, string Destination)> liveScopes = [];
 
     private string? OpenedCatalogPath => fileFormats.CurrentCatalogFilePath;
 
@@ -31,44 +31,31 @@ public sealed partial class PurchaseInboxPlugin
 
     public IReadOnlyCollection<string> SupportedFolderTypes { get; } = [FolderType];
 
-    public Task<PluginConfigurationPage?> GetFormFieldsForCreateAsync(string folderType, string? catalogPath,
-        string? catalogParentId, CancellationToken cancellationToken = default)
+    public Task<ILiveSourceConfigurationArea> CreateConfigurationAreaAsync(string folderType, string? catalogPath,
+        string? catalogParentId, ILiveSourceConfigurationModel? initialConfiguration,
+        CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (folderType != FolderType)
-        {
-            return Task.FromResult<PluginConfigurationPage?>(null);
-        }
-
-        var view = new PurchaseSetupView(this, catalogPath, catalogParentId);
-        return Task.FromResult<PluginConfigurationPage?>(new(() => view, view.AcceptAsync, view.Dispose));
+        if (folderType != FolderType) throw new ArgumentOutOfRangeException(nameof(folderType), folderType, "Unsupported source type.");
+        return Task.FromResult<ILiveSourceConfigurationArea>(new PurchaseSetupView(this, catalogPath, catalogParentId,
+            initialConfiguration as PurchaseInboxSourceConfiguration));
     }
 
-    internal IReadOnlyDictionary<string, string?> CreateLiveSettings(string catalogPath, string? parentId,
+    internal PurchaseInboxSourceConfiguration CreateLiveConfiguration(string catalogPath, string? parentId,
         ImapAccount account, ScanOptions options, string password, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (OpenedCatalogPath != catalogPath || string.IsNullOrEmpty(password))
-        {
-            throw new PurchaseInboxException();
-        }
-
+        if (OpenedCatalogPath != catalogPath || string.IsNullOrEmpty(password)) throw new PurchaseInboxException();
         account.Validate();
         options.Validate();
         var id = Guid.NewGuid().ToString("N");
         var source = new PurchaseSource(new(id, "", account.Label),
             catalogPath, parentId, new SavedAccount(account, id), options);
         var state = new SourceState(source, password, [], []);
-        return JsonSerializer.SerializeToElement(ToConfiguration(state), JsonSerializerOptions.Web)
-            .EnumerateObject().ToDictionary(field => field.Name, field => field.Value.ValueKind switch
-            {
-                JsonValueKind.Null => null,
-                JsonValueKind.String => field.Value.GetString(),
-                _ => field.Value.GetRawText()
-            });
+        return ToConfiguration(state);
     }
 
-    public async Task RegisterAsync(CatalogItem folder, ILiveSourceWriter token, CancellationToken cancellationToken)
+    public async Task RegisterAsync(CatalogItem folder, CancellationToken cancellationToken)
     {
         var configuration = folder.Properties.GetValue<PurchaseInboxSourceConfiguration>(KnownPropertyKeys.LiveSourceConfiguration);
         if (OpenedCatalogPath is not { } path || folder.SourceType != FolderType || configuration is null ||
@@ -126,7 +113,7 @@ public sealed partial class PurchaseInboxPlugin
         {
             catalog = path;
             Guard(path, cancellationToken);
-            liveScopes.Add(source.Source.SourceId, (folder.Id, token, destination));
+            liveScopes.Add(source.Source.SourceId, (folder.Id, destination));
             states.Add(source.Source.SourceId, state);
             if (!state.Removed)
             {
@@ -140,18 +127,18 @@ public sealed partial class PurchaseInboxPlugin
         }
         catch
         {
-            await UnregisterAsync(token, CancellationToken.None);
+            await UnregisterAsync(folder.Id, CancellationToken.None);
             throw;
         }
 
         SourcesChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public IReadOnlyList<IBackgroundTask> CreateBackgroundTasks(CatalogItem folder, ILiveSourceWriter token)
+    public IReadOnlyList<IBackgroundTask> CreateBackgroundTasks(CatalogItem folder)
     {
         lock (gate)
         {
-            var id = liveScopes.FirstOrDefault(scope => ReferenceEquals(scope.Value.Token, token)).Key;
+            var id = liveScopes.FirstOrDefault(scope => scope.Value.FolderId == folder.Id).Key;
             if (id is null)
             {
                 return [];
@@ -163,12 +150,12 @@ public sealed partial class PurchaseInboxPlugin
         }
     }
 
-    public async Task UnregisterAsync(ILiveSourceWriter token, CancellationToken cancellationToken)
+    public async Task UnregisterAsync(string folderId, CancellationToken cancellationToken)
     {
         PurchaseScanTask? worker;
         lock (gate)
         {
-            var id = liveScopes.FirstOrDefault(scope => ReferenceEquals(scope.Value.Token, token)).Key;
+            var id = liveScopes.FirstOrDefault(scope => scope.Value.FolderId == folderId).Key;
             if (id is null)
             {
                 return;
@@ -240,7 +227,8 @@ public sealed partial class PurchaseInboxPlugin
                 JsonValueKind.Number => field.Value.GetInt64(),
                 _ => field.Value
             });
-        await scope.Token.UpsertAsync(new CatalogItem(scope.FolderId, source.Source.Label, CatalogItemKind.Folder)
+        using var repository = liveCatalogService.Active;
+        await repository.Items.UpsertAsync(new CatalogItem(scope.FolderId, source.Source.Label, CatalogItemKind.Folder)
         {
             Properties = new SkyCD.SDK.Properties.PropertiesCollection
             {
@@ -249,7 +237,7 @@ public sealed partial class PurchaseInboxPlugin
         }, token);
     }
 
-    private (string FolderId, ILiveSourceWriter Token, string Destination) GetLiveScope(string path, string id, CancellationToken token)
+    private (string FolderId, string Destination) GetLiveScope(string path, string id, CancellationToken token)
     {
         lock (gate)
         {

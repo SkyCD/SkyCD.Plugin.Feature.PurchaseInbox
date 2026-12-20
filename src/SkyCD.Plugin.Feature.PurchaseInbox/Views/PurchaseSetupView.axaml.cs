@@ -6,10 +6,12 @@ using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Exceptions;
 using SkyCD.Plugin.Feature.PurchaseInbox.Models;
 using SkyCD.SDK.Capabilities.Configuration;
+using SkyCD.SDK.Capabilities.Sources;
+using SkyCD.Plugin.Feature.PurchaseInbox.Configuration;
 
 namespace SkyCD.Plugin.Feature.PurchaseInbox.Views;
 
-public sealed partial class PurchaseSetupView : UserControl, IDisposable
+public sealed partial class PurchaseSetupView : UserControl, ILiveSourceConfigurationArea
 {
     private readonly PurchaseInboxPlugin plugin;
     private readonly string? catalogPath;
@@ -18,6 +20,9 @@ public sealed partial class PurchaseSetupView : UserControl, IDisposable
     private CancellationTokenSource? operation;
     private SavedAccount? selected;
     private string? testedIdentity;
+    private readonly PurchaseInboxSourceConfiguration? initial;
+    private PurchaseInboxSourceConfiguration validated;
+    private readonly string original;
     private readonly ObservableCollection<FolderChoice> folderChoices = [];
     private readonly ObservableCollection<string> previewSamples = [];
 
@@ -28,11 +33,13 @@ public sealed partial class PurchaseSetupView : UserControl, IDisposable
         public bool IsSelected { get; set; } = isSelected;
     }
 
-    internal PurchaseSetupView(PurchaseInboxPlugin plugin, string? catalogPath, string? catalogParentId)
+    internal PurchaseSetupView(PurchaseInboxPlugin plugin, string? catalogPath, string? catalogParentId, PurchaseInboxSourceConfiguration? initial = null)
     {
         this.plugin = plugin;
         this.catalogPath = catalogPath;
         this.catalogParentId = catalogParentId;
+        this.initial = initial;
+        validated = initial ?? new();
         InitializeComponent();
         Accounts.ItemsSource = plugin.Accounts();
         Tls.ItemsSource = new[] { "Implicit TLS", "STARTTLS" };
@@ -61,10 +68,29 @@ public sealed partial class PurchaseSetupView : UserControl, IDisposable
         PurchaseControls.WireAction(PreviewRange, PreviewAsync);
         PurchaseControls.WireAction(CancelOperation, () => { operation?.Cancel(); return Task.CompletedTask; });
         DetachedFromVisualTree += (_, _) => operation?.Cancel();
+        if (initial is not null)
+        {
+            Label.Text = initial.AccountLabel;
+            Host.Text = initial.Host;
+            Port.Value = initial.Port;
+            Tls.SelectedIndex = (int)initial.TlsMode;
+            Username.Text = initial.Username;
+            Password.Text = initial.Password;
+            Sender.Text = initial.Options.SenderFilter;
+            Codes.IsChecked = initial.Options.CollectCodes;
+            folderChoices.Clear();
+            foreach (var folder in initial.Options.Folders) folderChoices.Add(new FolderChoice(folder, folder, true));
+            if (initial.Options.From is { } date)
+            {
+                Range.SelectedIndex = 3;
+                CustomDate.Text = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            }
+        }
+        original = Snapshot();
     }
     private ImapAccount Account()
     {
-        var account = new ImapAccount(selected?.Account.Id ?? Guid.NewGuid().ToString("N"),
+        var account = new ImapAccount(selected?.Account.Id ?? initial?.AccountId ?? Guid.NewGuid().ToString("N"),
             Label.Text?.Trim() ?? "", Host.Text?.Trim() ?? "", Port.Value is >= 1 and <= 65535 ? (int)Port.Value.Value : 0,
             (ImapTlsMode)Tls.SelectedIndex, Username.Text?.Trim() ?? "");
         account.Validate();
@@ -145,23 +171,47 @@ public sealed partial class PurchaseSetupView : UserControl, IDisposable
         catch (MailConnectionException exception) { if (IsCurrent(token)) Status.Text = plugin.DescribeConnectionFailure(exception); }
         catch { if (IsCurrent(token)) Status.Text = plugin.ErrorText("preview_failed", "Preview failed. Check connection and scan options; no cursor or findings were saved."); }
     }
-    public async Task<PluginConfigurationResult> AcceptAsync(CancellationToken token)
+    object IConfigurationArea.Content => this;
+    ILiveSourceConfigurationModel ILiveSourceConfigurationArea.Configuration => validated;
+    public bool IsChanged => original != Snapshot();
+    private string Snapshot() => System.Text.Json.JsonSerializer.Serialize(new object?[]
+    {
+        Label.Text, Host.Text, Port.Value, Tls.SelectedIndex, Username.Text, Password.Text,
+        Range.SelectedIndex, CustomDate.Text, Sender.Text, Codes.IsChecked,
+        folderChoices.Where(folder => folder.IsSelected).Select(folder => folder.Id).ToArray()
+    });
+
+    public async Task<bool> ValidateAsync(CancellationToken token = default)
     {
         try
         {
             if (catalogPath == null) throw new ArgumentException();
             var account = Account(); var options = GetOptions(DateTimeOffset.UtcNow);
             if (testedIdentity != Identity(account))
-                return new() { Success = false, Error = plugin.ErrorText("test_connection_first", "Test the connection before saving this account.") };
-            return new()
             {
-                Success = true,
-                Settings = plugin.CreateLiveSettings(catalogPath, catalogParentId, account, options,
-                    await PasswordAsync(token), token)
+                Status.Text = plugin.ErrorText("test_connection_first", "Test the connection before saving this account.");
+                return false;
+            }
+            var created = plugin.CreateLiveConfiguration(catalogPath, catalogParentId, account, options, await PasswordAsync(token), token);
+            validated = initial is null ? created : initial with
+            {
+                AccountId = created.AccountId,
+                AccountLabel = created.AccountLabel,
+                Host = created.Host,
+                Port = created.Port,
+                TlsMode = created.TlsMode,
+                Username = created.Username,
+                Password = created.Password,
+                Options = created.Options
             };
+            return true;
         }
         catch (OperationCanceledException) { throw; }
-        catch { return new() { Success = false, Error = plugin.ErrorText("setup_failed", "Check the account, selected folders, scan date and protected storage. Nothing was added.") }; }
+        catch
+        {
+            Status.Text = plugin.ErrorText("setup_failed", "Check the account, selected folders, scan date and protected storage. Nothing was added.");
+            return false;
+        }
     }
     public void Dispose()
     {

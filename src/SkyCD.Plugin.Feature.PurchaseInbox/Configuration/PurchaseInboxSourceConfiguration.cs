@@ -4,7 +4,7 @@ using SkyCD.SDK.Capabilities.Sources;
 
 namespace SkyCD.Plugin.Feature.PurchaseInbox.Configuration;
 
-internal sealed class PurchaseInboxSourceConfiguration : ILiveSourceConfigurationModel
+internal sealed record PurchaseInboxSourceConfiguration : ILiveSourceConfigurationModel
 {
     public bool IsEnabled { get; init; } = true;
 

@@ -76,7 +76,7 @@ public sealed class PurchaseLiveSourceTests
         var folderType = Assert.Single(source.SupportedFolderTypes);
         var account = new ImapAccount("test", "Purchases", "imap.example.test", 993,
             ImapTlsMode.ImplicitTls, "purchases@example.test");
-        var settings = plugin.CreateLiveSettings(catalog.OpenedCatalogPath, "parent", account,
+        var settings = plugin.CreateLiveConfiguration(catalog.OpenedCatalogPath, "parent", account,
             new ScanOptions { Folders = ["INBOX"] }, "test-app-password", CancellationToken.None);
         Assert.Empty(plugin.Snapshot());
         Assert.Empty(catalog.Writes);
@@ -84,11 +84,11 @@ public sealed class PurchaseLiveSourceTests
         Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.password", plugin.SecretPropertiesNames);
         Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.values", plugin.SecretPropertiesNames);
         Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.reviews", plugin.SecretPropertiesNames);
-        Assert.Equal("imap.example.test", settings["host"]);
-        Assert.Equal("993", settings["port"]);
-        Assert.Equal("purchases@example.test", settings["username"]);
-        Assert.Equal("test-app-password", settings["password"]);
-        var configuration = JsonSerializer.Deserialize<PurchaseInboxSourceConfiguration>(SerializeSettings(settings), JsonSerializerOptions.Web)!;
+        Assert.Equal("imap.example.test", settings.Host);
+        Assert.Equal(993, settings.Port);
+        Assert.Equal("purchases@example.test", settings.Username);
+        Assert.Equal("test-app-password", settings.Password);
+        var configuration = settings;
         Assert.Equal(ImapTlsMode.ImplicitTls, configuration.TlsMode);
         Assert.Equal(new[] { "INBOX" }, configuration.Options.Folders);
 
@@ -101,8 +101,7 @@ public sealed class PurchaseLiveSourceTests
             SourceType = folderType,
             Properties = new SkyCD.SDK.Properties.PropertiesCollection(properties)
         };
-        var token = new TestToken(catalog);
-        await source.RegisterAsync(folder, token, CancellationToken.None);
+        await source.RegisterAsync(folder, CancellationToken.None);
         var registered = Assert.Single(plugin.Snapshot());
         Assert.Equal(destination, registered.Source.DestinationFolder);
         Assert.Equal("Receipts", registered.Source.Label);
@@ -113,13 +112,12 @@ public sealed class PurchaseLiveSourceTests
         Assert.Empty(catalog.Writes);
 
         await plugin.PauseAsync(registered.Source.SourceId, true);
-        var (writtenToken, writtenFolder) = Assert.Single(catalog.Writes);
-        Assert.Same(token, writtenToken);
+        var writtenFolder = Assert.Single(catalog.Writes);
         Assert.Equal(folder.Id, writtenFolder.Id);
         Assert.Equal(CatalogItemKind.Folder, writtenFolder.Kind);
         Assert.Single(writtenFolder.Properties);
 
-        await source.UnregisterAsync(token, CancellationToken.None);
+        await source.UnregisterAsync(folder.Id, CancellationToken.None);
         Assert.Empty(plugin.Snapshot());
         Assert.Single(catalog.Writes);
     }
@@ -136,11 +134,6 @@ public sealed class PurchaseLiveSourceTests
         return json.ToJsonString(JsonSerializerOptions.Web);
     }
 
-    private sealed class TestToken(TestCatalog catalog) : ILiveSourceWriter
-    {
-        public Task UpsertAsync(CatalogItem record, CancellationToken cancellationToken = default) => catalog.UpsertAsync(this, record, cancellationToken);
-        public Task DeleteAsync(string sourceRecordId, CancellationToken cancellationToken = default) => catalog.DeleteAsync(this, sourceRecordId, cancellationToken);
-    }
 
     private sealed class TestCatalog : ICatalogCollection, ICatalog, ICatalogItemsCollection, IFileFormatService
     {
@@ -150,7 +143,9 @@ public sealed class PurchaseLiveSourceTests
         public ICatalogItemsCollection Items => this;
         public SkyCD.SDK.Properties.PropertiesCollection Properties { get; } = new();
         public Task SaveAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        ICatalog? ICatalogQueryableCollection<ICatalog>.FindById(string id) => id == Id ? this : null;
+        event EventHandler<ICatalog>? IQueryableCollection<ICatalog, string>.Changed { add { } remove { } }
+        event EventHandler<CatalogItem>? IQueryableCollection<CatalogItem, string>.Changed { add { } remove { } }
+        ICatalog? IQueryableCollection<ICatalog, string>.FindById(string id) => id == Id ? this : null;
         Type IQueryable.ElementType => typeof(CatalogItem);
         System.Linq.Expressions.Expression IQueryable.Expression => QueryDocuments().Expression;
         IQueryProvider IQueryable.Provider => QueryDocuments().Provider;
@@ -169,7 +164,7 @@ public sealed class PurchaseLiveSourceTests
         public IFileWriter GetWriter(string formatId) => throw new NotSupportedException();
 
         public string OpenedCatalogPath => "purchase-test.catalog";
-        public List<(ILiveSourceWriter Token, CatalogItem Record)> Writes { get; } = [];
+        public List<CatalogItem> Writes { get; } = [];
 
         public System.Linq.IQueryable<CatalogItem> QueryDocuments() => throw new System.NotSupportedException();
 
@@ -179,14 +174,14 @@ public sealed class PurchaseLiveSourceTests
         public Task ReplaceAsync(IAsyncEnumerable<CatalogItem> documents, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task UpsertAsync(ILiveSourceWriter token, CatalogItem record, CancellationToken cancellationToken)
+        public Task UpsertAsync(CatalogItem record, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Writes.Add((token, record));
+            Writes.Add(record);
             return Task.CompletedTask;
         }
 
-        public Task DeleteAsync(ILiveSourceWriter token, string sourceRecordId, CancellationToken cancellationToken) =>
+        public Task<bool> DeleteAsync(string sourceRecordId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }
 }

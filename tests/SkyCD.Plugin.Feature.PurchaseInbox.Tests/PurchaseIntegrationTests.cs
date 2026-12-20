@@ -1,3 +1,4 @@
+using SkyCD.SDK.Properties;
 using System.Linq;
 using SkyCD.Plugin.Feature.PurchaseInbox.Configuration;
 using SkyCD.SDK.Collections;
@@ -764,6 +765,7 @@ public sealed class PurchaseIntegrationTests
         public ICatalog Active => this;
         public ICatalog CreateTemporary() => throw new NotSupportedException();
         public ICatalogItemsCollection Items => this;
+        public ICatalogActionLogCollection ActionLog { get; } = new CatalogActionLogSnapshot([]);
         public SkyCD.SDK.Properties.PropertiesCollection Properties { get; } = new();
         public Task SaveAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
         event EventHandler<ICatalog>? IQueryableCollection<ICatalog, string>.Changed { add { } remove { } }
@@ -939,7 +941,7 @@ public sealed class PurchaseIntegrationTests
                 return Task.CompletedTask;
             }
 
-            if (record.SourceRecordId!.StartsWith("purchase:", StringComparison.Ordinal))
+            if (record.Properties.GetValue<string>(KnownPropertyKeys.LiveSourceRecordId)!.StartsWith("purchase:", StringComparison.Ordinal))
             {
                 if (Imports.Count + 1 == FailImportAt)
                 {
@@ -954,7 +956,7 @@ public sealed class PurchaseIntegrationTests
             var segments = record.SourceFilePath is { } file
                 ? Path.GetRelativePath(folder.Destination, file).Split(Path.DirectorySeparatorChar)
                 : record.Path!.Split('/');
-            batch.Records.Add(new ImportedRecord(record.SourceRecordId ?? record.Id, segments[..^1], record.Name, record.SourceFilePath, record.Properties));
+            batch.Records.Add(new ImportedRecord(record.Properties.GetValue<string>(KnownPropertyKeys.LiveSourceRecordId) ?? record.Id, segments[..^1], record.Name, record.SourceFilePath, record.Properties));
             return Task.CompletedTask;
         }
 

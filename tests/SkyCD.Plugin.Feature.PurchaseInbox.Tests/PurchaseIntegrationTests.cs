@@ -1,4 +1,3 @@
-using SkyCD.Testing;
 using SkyCD.SDK.Properties;
 using System.Linq;
 using SkyCD.Plugin.Feature.PurchaseInbox.Configuration;
@@ -766,7 +765,7 @@ public sealed class PurchaseIntegrationTests
         public ICatalog Active => this;
         public ICatalog CreateTemporary() => throw new NotSupportedException();
         public ICatalogItemsCollection Items => this;
-        public IActionLogCollection ActionLog { get; } = new InMemoryActionLogCollection();
+
         public SkyCD.SDK.Properties.PropertiesCollection Properties { get; } = new();
         public Task SaveAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
         event EventHandler<ICatalog>? IQueryableCollection<ICatalog, string>.Changed { add { } remove { } }

@@ -1,6 +1,5 @@
-using SkyCD.SDK.Services;
-using SkyCD.SDK.Capabilities;
 using SkyCD.SDK.Localization;
+using SkyCD.SDK.Plugins;
 
 namespace SkyCD.Plugin.Feature.PurchaseInbox;
 

@@ -1,6 +1,6 @@
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
 using SkyCD.Plugin.Feature.PurchaseInbox.Models;
-using SkyCD.SDK.Capabilities.Sources;
+using SkyCD.SDK.Sources.Live.Configuration;
 
 namespace SkyCD.Plugin.Feature.PurchaseInbox.Configuration;
 

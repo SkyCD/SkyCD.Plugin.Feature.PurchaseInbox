@@ -1,6 +1,6 @@
-using SkyCD.SDK.Properties;
-using SkyCD.SDK.Collections;
-using SkyCD.SDK.Models;
+using SkyCD.SDK.Database.Catalog.Properties;
+using SkyCD.SDK.Database.Catalog;
+using SkyCD.SDK.Database.Catalog.Items;
 using SkyCD.Plugin.Feature.PurchaseInbox.Configuration;
 using SkyCD.Plugin.Feature.PurchaseInbox.Import;
 using SkyCD.SDK.Plugins;
@@ -9,10 +9,10 @@ using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
 using SkyCD.Plugin.Feature.PurchaseInbox.Exceptions;
 using SkyCD.Plugin.Feature.PurchaseInbox.Models;
 using SkyCD.Plugin.Feature.PurchaseInbox.Views;
-using SkyCD.SDK.Capabilities.Catalog;
-using SkyCD.SDK.Capabilities.Configuration;
-using SkyCD.SDK.Capabilities.Sources;
-using SkyCD.SDK.Services;
+
+using SkyCD.SDK.UI.Configuration;
+using SkyCD.SDK.Sources.Live.Configuration;
+using SkyCD.SDK.FileFormats;
 
 namespace SkyCD.Plugin.Feature.PurchaseInbox;
 
@@ -26,7 +26,6 @@ public sealed partial class PurchaseInboxPlugin
 
     private string? OpenedCatalogPath => fileFormats.CurrentCatalogFilePath;
 
-    public LiveSourceType Type => LiveSourceType.SourceFactory;
     public System.Type ConfigurationModelType => typeof(PurchaseInboxSourceConfiguration);
 
     public IReadOnlyCollection<string> SupportedFolderTypes { get; } = [FolderType];
@@ -230,7 +229,7 @@ public sealed partial class PurchaseInboxPlugin
         using var repository = liveCatalogService.Active;
         await repository.Items.UpsertAsync(new CatalogItem(scope.FolderId, source.Source.Label, CatalogItemKind.Folder)
         {
-            Properties = new SkyCD.SDK.Properties.PropertiesCollection
+            Properties = new SkyCD.SDK.Database.Catalog.Properties.PropertiesCollection
             {
                 [KnownPropertyKeys.LiveSourceConfiguration] = fields
             }

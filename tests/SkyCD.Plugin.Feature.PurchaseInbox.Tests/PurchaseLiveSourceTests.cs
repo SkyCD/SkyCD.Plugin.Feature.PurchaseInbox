@@ -1,15 +1,17 @@
 using System.Linq;
 using System.Text.Json;
-using SkyCD.SDK.Collections;
-using SkyCD.SDK.Models;
+using SkyCD.SDK.Database.Catalog;
+using SkyCD.SDK.Database.Catalog.Items;
+using SkyCD.SDK.Database.Collections;
 using System.Text.Json.Nodes;
 using SkyCD.Plugin.Feature.PurchaseInbox.Configuration;
-using SkyCD.SDK.Capabilities.FileFormats;
+using SkyCD.SDK.FileFormats;
+using SkyCD.SDK.FileFormats.Reading;
+using SkyCD.SDK.FileFormats.Writing;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Exceptions;
-using SkyCD.SDK.Capabilities.Catalog;
-using SkyCD.SDK.Capabilities.Sources;
-using SkyCD.SDK.Services;
+
+using SkyCD.SDK.Sources.Live;
 using SkyCD.SDK.Localization;
 using Xunit;
 
@@ -41,7 +43,7 @@ public sealed class PurchaseLiveSourceTests
 
         public void RegisterCatalog(EmbeddedTranslationCatalog catalog) => Catalog = catalog;
 
-        public System.Collections.Generic.IReadOnlyList<SkyCD.SDK.Capabilities.AutoTranslation.ConfiguredAutomaticTranslator>
+        public System.Collections.Generic.IReadOnlyList<SkyCD.SDK.Localization.AutomaticTranslation.ConfiguredAutomaticTranslator>
             ConfiguredAutomaticTranslators => [];
 
         public System.Threading.Tasks.Task<string> DoAutomaticTranslatationAsync(string serviceId, string text,
@@ -59,7 +61,7 @@ public sealed class PurchaseLiveSourceTests
 
         public void RegisterCatalog(SkyCD.SDK.Localization.EmbeddedTranslationCatalog catalog) { }
 
-        public System.Collections.Generic.IReadOnlyList<SkyCD.SDK.Capabilities.AutoTranslation.ConfiguredAutomaticTranslator>
+        public System.Collections.Generic.IReadOnlyList<SkyCD.SDK.Localization.AutomaticTranslation.ConfiguredAutomaticTranslator>
             ConfiguredAutomaticTranslators => [];
 
         public System.Threading.Tasks.Task<string> DoAutomaticTranslatationAsync(string serviceId, string text,
@@ -72,7 +74,7 @@ public sealed class PurchaseLiveSourceTests
     {
         var catalog = new TestCatalog();
         var plugin = new PurchaseInboxPlugin(catalog, catalog);
-        var source = Assert.IsAssignableFrom<ILiveSource>(plugin);
+        var source = Assert.IsAssignableFrom<ILiveSourceCapability>(plugin);
         var folderType = Assert.Single(source.SupportedFolderTypes);
         var account = new ImapAccount("test", "Purchases", "imap.example.test", 993,
             ImapTlsMode.ImplicitTls, "purchases@example.test");
@@ -80,10 +82,10 @@ public sealed class PurchaseLiveSourceTests
             new ScanOptions { Folders = ["INBOX"] }, "test-app-password", CancellationToken.None);
         Assert.Empty(plugin.Snapshot());
         Assert.Empty(catalog.Writes);
-        Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.username", plugin.SecretPropertiesNames);
-        Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.password", plugin.SecretPropertiesNames);
-        Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.values", plugin.SecretPropertiesNames);
-        Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.reviews", plugin.SecretPropertiesNames);
+        Assert.Contains($"{SkyCD.SDK.Database.Catalog.Properties.KnownPropertyKeys.LiveSourceConfiguration}.username", plugin.SecretPropertiesNames);
+        Assert.Contains($"{SkyCD.SDK.Database.Catalog.Properties.KnownPropertyKeys.LiveSourceConfiguration}.password", plugin.SecretPropertiesNames);
+        Assert.Contains($"{SkyCD.SDK.Database.Catalog.Properties.KnownPropertyKeys.LiveSourceConfiguration}.values", plugin.SecretPropertiesNames);
+        Assert.Contains($"{SkyCD.SDK.Database.Catalog.Properties.KnownPropertyKeys.LiveSourceConfiguration}.reviews", plugin.SecretPropertiesNames);
         Assert.Equal("imap.example.test", settings.Host);
         Assert.Equal(993, settings.Port);
         Assert.Equal("purchases@example.test", settings.Username);
@@ -93,13 +95,13 @@ public sealed class PurchaseLiveSourceTests
         Assert.Equal(new[] { "INBOX" }, configuration.Options.Folders);
 
         var destination = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "purchase-integration"));
-        var properties = new Dictionary<string, object?> { [SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration] = configuration };
+        var properties = new Dictionary<string, object?> { [SkyCD.SDK.Database.Catalog.Properties.KnownPropertyKeys.LiveSourceConfiguration] = configuration };
         properties["skycd.live_source_root"] = destination;
         var folder = new CatalogItem("registered-folder", "Receipts", CatalogItemKind.Folder)
         {
             ParentId = "parent",
             SourceType = folderType,
-            Properties = new SkyCD.SDK.Properties.PropertiesCollection(properties)
+            Properties = new SkyCD.SDK.Database.Catalog.Properties.PropertiesCollection(properties)
         };
         await source.RegisterAsync(folder, CancellationToken.None);
         var registered = Assert.Single(plugin.Snapshot());
@@ -142,7 +144,7 @@ public sealed class PurchaseLiveSourceTests
         public ICatalog CreateTemporary() => throw new NotSupportedException();
         public ICatalogItemsCollection Items => this;
 
-        public SkyCD.SDK.Properties.PropertiesCollection Properties { get; } = new();
+        public SkyCD.SDK.Database.Catalog.Properties.PropertiesCollection Properties { get; } = new();
         public Task SaveAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
         event EventHandler<ICatalog>? IQueryableCollection<ICatalog, string>.Changed { add { } remove { } }
         event EventHandler<CatalogItem>? IQueryableCollection<CatalogItem, string>.Changed { add { } remove { } }
@@ -161,8 +163,8 @@ public sealed class PurchaseLiveSourceTests
         public IReadOnlyList<FileFormatDescriptor> ExportOnlyFormats => [];
         public string? DefaultWritingFormatId => null;
         public string? DefaultExportFormatId => null;
-        public IFileReader GetReader(string fileName) => throw new NotSupportedException();
-        public IFileWriter GetWriter(string formatId) => throw new NotSupportedException();
+        public IFileReaderCapability GetReader(string fileName) => throw new NotSupportedException();
+        public IFileWriterCapability GetWriter(string formatId) => throw new NotSupportedException();
 
         public string OpenedCatalogPath => "purchase-test.catalog";
         public List<CatalogItem> Writes { get; } = [];

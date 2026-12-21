@@ -5,8 +5,8 @@ using Avalonia.Threading;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Exceptions;
 using SkyCD.Plugin.Feature.PurchaseInbox.Models;
-using SkyCD.SDK.Capabilities.Configuration;
-using SkyCD.SDK.Capabilities.Sources;
+using SkyCD.SDK.UI.Configuration;
+using SkyCD.SDK.Sources.Live.Configuration;
 using SkyCD.Plugin.Feature.PurchaseInbox.Configuration;
 
 namespace SkyCD.Plugin.Feature.PurchaseInbox.Views;

@@ -1,9 +1,9 @@
 using System.Security.Cryptography;
-using SkyCD.SDK.Collections;
-using SkyCD.SDK.Models;
+using SkyCD.SDK.Database.Catalog;
+using SkyCD.SDK.Database.Catalog.Items;
 using System.Text;
 using SkyCD.Plugin.Feature.PurchaseInbox.Configuration;
-using SkyCD.SDK.Properties;
+using SkyCD.SDK.Database.Catalog.Properties;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Configuration;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Exceptions;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Import;
@@ -13,16 +13,17 @@ using SkyCD.Plugin.Feature.PurchaseInbox.Exceptions;
 using SkyCD.Plugin.Feature.PurchaseInbox.Import;
 using SkyCD.Plugin.Feature.PurchaseInbox.Models;
 using SkyCD.Plugin.Feature.PurchaseInbox.Views;
-using SkyCD.SDK.Capabilities;
-using SkyCD.SDK.Capabilities.Catalog;
-using SkyCD.SDK.Capabilities.Configuration;
-using SkyCD.SDK.Capabilities.Sources;
-using SkyCD.SDK.Services;
+using SkyCD.SDK.Database.Catalog.Properties.Security;
+
+using SkyCD.SDK.UI.Configuration;
+using SkyCD.SDK.Sources.Live;
+using SkyCD.SDK.FileFormats;
 using SkyCD.SDK.Localization;
+using SkyCD.SDK.UI;
 
 namespace SkyCD.Plugin.Feature.PurchaseInbox;
 
-public sealed partial class PurchaseInboxPlugin : ILiveSource,
+public sealed partial class PurchaseInboxPlugin : IFactorySourceCapability,
     IHasSecretProperties,
     IPluginConfigurationCapability
 {
@@ -667,7 +668,7 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
             {
                 Id = "source-" + Hash(identity),
                 ParentId = folderId,
-                Properties = new SkyCD.SDK.Properties.PropertiesCollection(record.Properties)
+                Properties = new SkyCD.SDK.Database.Catalog.Properties.PropertiesCollection(record.Properties)
                 {
                     [KnownPropertyKeys.LiveSourceRecordId] = record.Id
                 }
@@ -679,7 +680,7 @@ public sealed partial class PurchaseInboxPlugin : ILiveSource,
             {
                 Path = file is null ? string.Join('/', folders.Append(name)) : null,
                 SourceFilePath = file,
-                Properties = new SkyCD.SDK.Properties.PropertiesCollection(metadata.ToDictionary(property => property.Key, property => (object?)property.Value))
+                Properties = new SkyCD.SDK.Database.Catalog.Properties.PropertiesCollection(metadata.ToDictionary(property => property.Key, property => (object?)property.Value))
             };
     }
     public Task<string?> RevealAsync(string reference, CancellationToken token = default)

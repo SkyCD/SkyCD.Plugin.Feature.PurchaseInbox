@@ -1,9 +1,12 @@
-using SkyCD.SDK.Properties;
+using SkyCD.SDK.Database.Catalog.Properties;
 using System.Linq;
 using SkyCD.Plugin.Feature.PurchaseInbox.Configuration;
-using SkyCD.SDK.Collections;
-using SkyCD.SDK.Models;
-using SkyCD.SDK.Capabilities.FileFormats;
+using SkyCD.SDK.Database.Catalog;
+using SkyCD.SDK.Database.Catalog.Items;
+using SkyCD.SDK.Database.Collections;
+using SkyCD.SDK.FileFormats;
+using SkyCD.SDK.FileFormats.Reading;
+using SkyCD.SDK.FileFormats.Writing;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
@@ -17,12 +20,12 @@ using SkyCD.Plugin.Feature.PurchaseInbox.Core.Models;
 using SkyCD.Plugin.Feature.PurchaseInbox.Core.Sources;
 using SkyCD.Plugin.Feature.PurchaseInbox.Models;
 using SkyCD.Plugin.Feature.PurchaseInbox.Views;
-using SkyCD.SDK.Capabilities.Catalog;
-using SkyCD.SDK.Capabilities.Sources;
-using SkyCD.SDK.Capabilities;
-using SkyCD.SDK.Services;
-using SkyCD.SDK.Plugins;
+
+
+using SkyCD.SDK.Database.Catalog.Properties.Security;
 using SkyCD.SDK.Localization;
+using SkyCD.SDK.UI;
+using SkyCD.SDK.Plugins;
 using SkyCD.UI.Styles;
 using Xunit;
 
@@ -234,7 +237,7 @@ public sealed class PurchaseIntegrationTests
     public void PublicConstructorRequiresOnlyScopedServices()
     {
         var constructor = Assert.Single(typeof(PurchaseInboxPlugin).GetConstructors());
-        Assert.Contains($"{SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration}.password", new PurchaseInboxPlugin(new Host(), new Host()).SecretPropertiesNames);
+        Assert.Contains($"{SkyCD.SDK.Database.Catalog.Properties.KnownPropertyKeys.LiveSourceConfiguration}.password", new PurchaseInboxPlugin(new Host(), new Host()).SecretPropertiesNames);
         Assert.True(typeof(IHasSecretProperties).IsAssignableFrom(typeof(PurchaseInboxPlugin)));
         Assert.Equal(new[] { typeof(ICatalogCollection), typeof(IFileFormatService), typeof(ITranslationService), typeof(IUserInterfaceService) },
             constructor.GetParameters().Select(parameter => parameter.ParameterType));
@@ -766,7 +769,7 @@ public sealed class PurchaseIntegrationTests
         public ICatalog CreateTemporary() => throw new NotSupportedException();
         public ICatalogItemsCollection Items => this;
 
-        public SkyCD.SDK.Properties.PropertiesCollection Properties { get; } = new();
+        public SkyCD.SDK.Database.Catalog.Properties.PropertiesCollection Properties { get; } = new();
         public Task SaveAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
         event EventHandler<ICatalog>? IQueryableCollection<ICatalog, string>.Changed { add { } remove { } }
         event EventHandler<CatalogItem>? IQueryableCollection<CatalogItem, string>.Changed { add { } remove { } }
@@ -785,8 +788,8 @@ public sealed class PurchaseIntegrationTests
         public IReadOnlyList<FileFormatDescriptor> ExportOnlyFormats => [];
         public string? DefaultWritingFormatId => null;
         public string? DefaultExportFormatId => null;
-        public IFileReader GetReader(string fileName) => throw new NotSupportedException();
-        public IFileWriter GetWriter(string formatId) => throw new NotSupportedException();
+        public IFileReaderCapability GetReader(string fileName) => throw new NotSupportedException();
+        public IFileWriterCapability GetWriter(string formatId) => throw new NotSupportedException();
 
         private readonly Dictionary<PurchaseInboxPlugin, List<TestRegistration>> registrations = [];
         private readonly Dictionary<TestRegistration, IReadOnlyList<IBackgroundTask>> backgroundTasks = new(ReferenceEqualityComparer.Instance);
@@ -825,7 +828,7 @@ public sealed class PurchaseIntegrationTests
                 }
 
                 var token = new TestRegistration(path, folder.Id);
-                var properties = new Dictionary<string, object?> { [SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration] = JsonSerializer.Deserialize<PurchaseInboxSourceConfiguration>(folder.ConfigurationJson, JsonSerializerOptions.Web) };
+                var properties = new Dictionary<string, object?> { [SkyCD.SDK.Database.Catalog.Properties.KnownPropertyKeys.LiveSourceConfiguration] = JsonSerializer.Deserialize<PurchaseInboxSourceConfiguration>(folder.ConfigurationJson, JsonSerializerOptions.Web) };
                 properties["skycd.live_source_root"] = folder.Destination;
                 try
                 {
@@ -833,7 +836,7 @@ public sealed class PurchaseIntegrationTests
                     {
                         ParentId = folder.ParentId,
                         SourceType = Assert.Single(plugin.SupportedFolderTypes),
-                        Properties = new SkyCD.SDK.Properties.PropertiesCollection(properties)
+                        Properties = new SkyCD.SDK.Database.Catalog.Properties.PropertiesCollection(properties)
                     };
                     await plugin.RegisterAsync(record, CancellationToken.None);
                     backgroundTasks.Add(token, plugin.CreateBackgroundTasks(record));
@@ -926,7 +929,7 @@ public sealed class PurchaseIntegrationTests
             {
                 Assert.Equal(folder.Id, record.Id);
                 var configuration = JsonNode.Parse(folder.ConfigurationJson)!.AsObject();
-                foreach (var (key, value) in Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(record.Properties[SkyCD.SDK.Properties.KnownPropertyKeys.LiveSourceConfiguration]))
+                foreach (var (key, value) in Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(record.Properties[SkyCD.SDK.Database.Catalog.Properties.KnownPropertyKeys.LiveSourceConfiguration]))
                 {
                     if (value is null)
                         configuration.Remove(key);

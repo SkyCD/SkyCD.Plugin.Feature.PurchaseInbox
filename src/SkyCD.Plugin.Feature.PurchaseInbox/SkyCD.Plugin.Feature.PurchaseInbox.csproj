@@ -12,6 +12,7 @@
     <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);IncludePurchasePdfWorker</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>
   <ItemGroup>
+      <EmbeddedResource Include="Assets/icon.ico" LogicalName="SkyCD.Plugin.Icon.ico" />
     <PackageReference Include="SkyCD.UI.Components" Version="[0.2.1]" PrivateAssets="all" />
     <EmbeddedResource Include="Translations/*.yaml" />
     <InternalsVisibleTo Include="SkyCD.Plugin.Feature.PurchaseInbox.Tests" />

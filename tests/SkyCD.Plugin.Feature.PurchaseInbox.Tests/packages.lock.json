@@ -106,6 +106,11 @@
           "Avalonia": "12.1.6"
         }
       },
+      "BitMiracle.LibTiff.NET": {
+        "type": "Transitive",
+        "resolved": "2.4.660",
+        "contentHash": "Drd0fDFVrR3v19IJtqiDVnjgcVZoGlzFw/CYni1OQ5/xVYvjPNp18E9eu+dH/RmpIUw6Pn/JhE/H+Yc3kHI89A=="
+      },
       "ExCSS": {
         "type": "Transitive",
         "resolved": "4.3.1",
@@ -319,6 +324,17 @@
           "IconifyBundle.Twemoji": "0.3.1"
         }
       },
+      "SkyCD.Media.Imaging": {
+        "type": "Transitive",
+        "resolved": "0.2.1",
+        "contentHash": "uMw0eEFXgBiYewTBftaGtZHUUrU92qbj69RxZwtmLEJicOcHAyvxdVmYSlgsIe5CNziyxwxhpBr50amoEU6HLQ==",
+        "dependencies": {
+          "BitMiracle.LibTiff.NET": "2.4.660",
+          "SkiaSharp": "3.119.4",
+          "SkiaSharp.NativeAssets.Linux": "3.119.4",
+          "Svg.Skia": "5.1.1"
+        }
+      },
       "SkyCD.Resource.Icons.Lobe": {
         "type": "Transitive",
         "resolved": "6.21.0",
@@ -349,18 +365,19 @@
       },
       "SkyCD.UI.Imaging": {
         "type": "Transitive",
-        "resolved": "0.2.1",
-        "contentHash": "3fd+kCZH5huL8Iz0z14wWjy01gz1j/iluCkT9BObVu/AI2sO9ty2TOBq1SJnPZqMTuNmszufOiNJyfhC5fA3Ng==",
+        "resolved": "0.5.0",
+        "contentHash": "SeTc43aq8ayl40SetuI4Yba2b8U18oph7Za7SgpZn9sZGaXcx+AMB/v8hK8s1kVbGplEtXN240nOzFsARfMFVg==",
         "dependencies": {
           "Avalonia": "12.1.6",
           "Avalonia.Skia": "12.1.6",
+          "SkyCD.Media.Imaging": "0.2.1",
           "Svg.Controls.Skia.Avalonia": "12.0.0.13"
         }
       },
       "SkyCD.UI.Localization": {
         "type": "Transitive",
-        "resolved": "0.1.0-alpha.6",
-        "contentHash": "JVHnNGg7ZONFmAOmRzN9830u9cuCXQHDPDHbER8cVYTVGu505iqGmHlbzWWIh25hXhWfJiMe7Wm5GFUs7pSLUw==",
+        "resolved": "0.2.1",
+        "contentHash": "/UCUlp9RDJspbBy36AsLIDYklQs99C4sFOxKOBD1sULEBavapPWRk0Cd3oPqFKJ3CRIL5jgQKKQijb21vblrkQ==",
         "dependencies": {
           "Avalonia": "12.1.6",
           "I18Next.Net": "2.0.0",
@@ -492,8 +509,8 @@
       },
       "YamlDotNet": {
         "type": "Transitive",
-        "resolved": "18.1.0",
-        "contentHash": "5K+9KFg2TdTl7VXv88Qzi/0lqK6JFoNP3lRuImPYGRV7K/QYklDyTrj4+A+KAki1JsQi6qKY+hDyY7d6WRqjrw=="
+        "resolved": "18.1.2",
+        "contentHash": "tICOyA2dfHxfaz1zYUQuos988sMUk/EMjmZ+BR97Y0I6vdjwSdAsIiZM5ev8abxYc+8Sbej1mYCYT2J3sjJ98w=="
       },
       "ZString": {
         "type": "Transitive",
@@ -522,8 +539,9 @@
           "Avalonia.Themes.Simple": "[12.1.6, )",
           "SkyCD.Resource.Icons.Lobe": "[6.21.0, )",
           "SkyCD.UI.Components": "[0.2.1, 0.2.1]",
-          "SkyCD.UI.Imaging": "[0.2.1, )",
-          "SkyCD.UI.Localization": "[0.1.0-alpha.6, 0.1.0-alpha.6]"
+          "SkyCD.UI.Imaging": "[0.5.0, )",
+          "SkyCD.UI.Localization": "[0.2.1, 0.2.1]",
+          "YamlDotNet": "[18.1.2, )"
         }
       }
     }
